@@ -632,13 +632,22 @@ class LevelEditorTab(QtWidgets.QWidget):
         t_kind, lvl = self._current_target()
         if t_kind != "campaign" or lvl is None:
             return
-        dlg = EventEditorDialog(is_new=True, tile_px=self._level_model.tile_px if self._level_model else 10, parent=self)
+        dlg = EventEditorDialog(
+            is_new=True,
+            tile_px=self._level_model.tile_px if self._level_model else 10,
+            subgrids=self._level_model.moving_subgrids if self._level_model else None,
+            resolver=self._resolver,
+            world_idx=max(0, int(lvl["world"]) - 1),
+            board_size=(int(lvl["width"]), int(lvl["height"])),
+            parent=self,
+        )
         if (dlg.exec_() if hasattr(dlg, "exec_") else dlg.exec()) != QtWidgets.QDialog.Accepted:
             return
         self._record_undo_state()
         lvl.setdefault("events", []).append(dlg.get_event())
         self.canvas.events = lvl["events"]
         self.inspector_panel.update_events_list(lvl["events"], select_row=len(lvl["events"]) - 1)
+        self.refresh_moving_overlays()
         self.canvas.update()
         self.modified.emit()
 
@@ -649,12 +658,22 @@ class LevelEditorTab(QtWidgets.QWidget):
         events = lvl.get("events", [])
         if not (0 <= row < len(events)):
             return
-        dlg = EventEditorDialog(event_data=events[row], is_new=False, tile_px=self._level_model.tile_px if self._level_model else 10, parent=self)
+        dlg = EventEditorDialog(
+            event_data=events[row],
+            is_new=False,
+            tile_px=self._level_model.tile_px if self._level_model else 10,
+            subgrids=self._level_model.moving_subgrids if self._level_model else None,
+            resolver=self._resolver,
+            world_idx=max(0, int(lvl["world"]) - 1),
+            board_size=(int(lvl["width"]), int(lvl["height"])),
+            parent=self,
+        )
         if (dlg.exec_() if hasattr(dlg, "exec_") else dlg.exec()) != QtWidgets.QDialog.Accepted:
             return
         self._record_undo_state()
         events[row] = dlg.get_event()
         self.inspector_panel.update_events_list(events, select_row=row)
+        self.refresh_moving_overlays()
         self.canvas.update()
         self.modified.emit()
 
@@ -668,6 +687,7 @@ class LevelEditorTab(QtWidgets.QWidget):
         self._record_undo_state()
         events.pop(row)
         self.inspector_panel.update_events_list(events, select_row=min(row, len(events) - 1))
+        self.refresh_moving_overlays()
         self.canvas.update()
         self.modified.emit()
 

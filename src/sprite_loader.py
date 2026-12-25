@@ -1395,13 +1395,12 @@ class BrickTilesetResolver:
                 sp = self.get_arc11_sprite(48)
                 if sp is not None:
                     if len(sp.anim_aframe_count) > 1:
-                        img, ox, oy = sp.render_anim_frame_with_origin(1, 0, 0)
-                        off_x, off_y = (span_w * tp) // 2 - ox, (span_h * tp) // 2 - oy
+                        img, _, _ = sp.render_anim_frame_with_origin(1, 0, 0)
                     else:
                         img = sp.render_frame(0, 0)
+                    if not img.isNull():
                         off_x = (span_w * tp - img.width()) // 2
                         off_y = (span_h * tp - img.height()) // 2
-                    if not img.isNull():
                         res = BrickRender(QtGui.QPixmap.fromImage(img), off_x, off_y)
                         self._render_cache[key] = res
                         return res

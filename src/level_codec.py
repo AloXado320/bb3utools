@@ -218,6 +218,30 @@ def decode_full_opcode_fields(opcode: int, data: bytes) -> Dict[str, Any]:
     return out
 
 
+def encode_full_opcode_fields(opcode: int, base_data: bytes, values: Dict[str, Any]) -> bytes:
+    """Patch named uint8/uint16/int16 fields into a Full (/16) event byte buffer."""
+    op = int(opcode) & 0xFF
+    exp_size = FULL_FIXED_OPCODE_SIZES.get(op, len(base_data))
+    buf = bytearray(base_data)
+    if len(buf) < exp_size:
+        buf.extend(b"\x00" * (exp_size - len(buf)))
+    if buf:
+        buf[0] = op
+    meta = FULL_OPCODE_META.get(op)
+    if meta is not None:
+        for off, kind, label in meta[1]:
+            if label not in values:
+                continue
+            val = int(values[label])
+            if kind == "u8" and off < len(buf):
+                buf[off] = val & 0xFF
+            elif kind == "s16" and off + 2 <= len(buf):
+                struct.pack_into("<h", buf, off, max(-32768, min(32767, val)))
+            elif off + 2 <= len(buf):
+                struct.pack_into("<H", buf, off, val & 0xFFFF)
+    return bytes(buf)
+
+
 POWERUP_NAMES: Dict[int, str] = {
     1: "Extra Life",
     2: "Speed Up",
