@@ -1603,24 +1603,26 @@ class BB3UFontGlyphMap:
             return
         self.hash_mod = max(1, int(shorts[0]))
         idx = 1
-        for _ in range(self.hash_mod):
+        for b_idx in range(self.hash_mod):
             if idx + 1 >= len(shorts):
                 break
             ch = shorts[idx] & 0xFFFF
             fr = shorts[idx + 1] & 0xFFFF
-            self.char_to_frame[ch] = fr
+            if (ch % self.hash_mod) == b_idx and ch not in self.char_to_frame:
+                self.char_to_frame[ch] = fr
             idx += 2
 
         while idx + 1 < len(shorts):
-            _bucket = shorts[idx]
-            extra_pairs = shorts[idx + 1]
+            bucket = shorts[idx] & 0xFFFF
+            extra_pairs = shorts[idx + 1] & 0xFFFF
             idx += 2
             for _ in range(extra_pairs):
                 if idx + 1 >= len(shorts):
                     break
                 ch = shorts[idx] & 0xFFFF
                 fr = shorts[idx + 1] & 0xFFFF
-                self.char_to_frame[ch] = fr
+                if (ch % self.hash_mod) == bucket and ch not in self.char_to_frame:
+                    self.char_to_frame[ch] = fr
                 idx += 2
 
     def lookup(self, codepoint: int) -> int:

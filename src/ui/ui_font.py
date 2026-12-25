@@ -6,7 +6,8 @@ from typing import Dict, List, Optional, Tuple
 from Qt import QtCore, QtGui, QtWidgets
 
 from src.sprite_loader import BB3UFontGlyphMap, BSprite, is_valid_bsprite
-
+from src.ui.ui_images import ImagePreviewWidget
+from src.ui.ui_strings import _render_bb3u_text
 
 def _event_xy(event) -> Tuple[int, int]:
     if hasattr(event, "position"):
@@ -188,6 +189,38 @@ class FontGlyphMapDialog(QtWidgets.QDialog):
         splitter.setSizes([415, 335])
         layout.addWidget(splitter, 1)
 
+        preview_box = QtWidgets.QGroupBox("Text Preview")
+        pv_lay = QtWidgets.QVBoxLayout(preview_box)
+        pv_lay.setContentsMargins(4, 6, 4, 4)
+        pv_lay.setSpacing(4)
+
+        pv_bar = QtWidgets.QHBoxLayout()
+        pv_bar.addWidget(QtWidgets.QLabel("Test:"))
+        self.preview_text_edit = QtWidgets.QLineEdit("CONTINUE 0123456789 !?")
+        self.preview_text_edit.textChanged.connect(self._refresh_text_preview)
+        pv_bar.addWidget(self.preview_text_edit, 1)
+
+        pv_bar.addWidget(QtWidgets.QLabel("Scale:"))
+        self.preview_scale_combo = QtWidgets.QComboBox()
+        for f in (1, 2, 3, 4):
+            self.preview_scale_combo.addItem("%dx" % f, f)
+        self.preview_scale_combo.setCurrentIndex(1)
+        self.preview_scale_combo.currentIndexChanged.connect(
+            lambda _: self.text_preview.set_scale(int(self.preview_scale_combo.currentData()))
+        )
+        pv_bar.addWidget(self.preview_scale_combo)
+        pv_lay.addLayout(pv_bar)
+
+        pv_scroll = QtWidgets.QScrollArea()
+        pv_scroll.setWidgetResizable(False)
+        pv_scroll.setAlignment(QtCore.Qt.AlignCenter)
+        pv_scroll.setFixedHeight(96)
+        self.text_preview = ImagePreviewWidget()
+        self.text_preview.set_scale(2)
+        pv_scroll.setWidget(self.text_preview)
+        pv_lay.addWidget(pv_scroll)
+        layout.addWidget(preview_box)
+
     def load_archives(self, buffers: Dict[str, List[bytes]]) -> None:
         self._archive_buffers = buffers
         self._arc2_name = ""
@@ -214,6 +247,7 @@ class FontGlyphMapDialog(QtWidgets.QDialog):
             self.btn_edit_font.setEnabled(False)
             self._populate_table()
             self.glyph_picker.set_font(None, 0)
+            self._refresh_text_preview()
 
     def _current_palette_idx(self) -> int:
         return int(self.palette_combo.currentData()) if self.palette_combo.count() > 0 else 0
@@ -253,6 +287,17 @@ class FontGlyphMapDialog(QtWidgets.QDialog):
         self._icon_cache.clear()
         self.glyph_picker.set_font(self._font_sprite, self._current_palette_idx())
         self._populate_table()
+        self._refresh_text_preview()
+
+    def _refresh_text_preview(self, *_: object) -> None:
+        img = _render_bb3u_text(
+            self.preview_text_edit.text(),
+            self._font_sprite,
+            self._glyph_map,
+            base_pal=self._current_palette_idx(),
+            max_width=0,
+        )
+        self.text_preview.set_image(img)
 
     def _icon_for_frame(self, frame_idx: int) -> QtGui.QIcon:
         if frame_idx in self._icon_cache:
@@ -323,6 +368,7 @@ class FontGlyphMapDialog(QtWidgets.QDialog):
         blob = self._glyph_map.to_bytes()
         self._archive_buffers[self._arc2_name][2] = blob
         self.glyph_map_modified.emit(self._arc2_name, 2, blob)
+        self._refresh_text_preview()
         self.status_message.emit("Mapped U+%04X -> frame #%d in /2[2]." % (cp, new_frame))
 
     def _on_table_item_changed(self, item: QtWidgets.QTableWidgetItem) -> None:
@@ -370,6 +416,7 @@ class FontGlyphMapDialog(QtWidgets.QDialog):
             self._archive_buffers[self._arc2_name][2] = blob
             self._populate_table()
             self.glyph_map_modified.emit(self._arc2_name, 2, blob)
+            self._refresh_text_preview()
             self.status_message.emit("Imported glyph map from '%s'." % os.path.basename(in_path))
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Import Glyph Map Error", str(exc))
