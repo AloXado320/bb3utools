@@ -402,8 +402,8 @@ class LevelEditorTab(QtWidgets.QWidget):
                             gy = ((ay / tp) + acc if spacing_px >= 0 else (ay / tp) - acc) + (idx * spacing_px / tp)
                             overlays.append((gx, gy, tid, sw, sh))
                         elif mode == 1:
-                            gx = (ax / tp) + acc
-                            gy = (ay / tp) + (idx * spacing_px / tp) - (sh / 2.0)
+                            gx = ((ax / tp) + acc if spacing_px >= 0 else (ax / tp) - acc) + (idx * spacing_px / tp)
+                            gy = (ay / tp) - (sh / 2.0)
                             overlays.append((gx, gy, tid, sw, sh))
                         elif mode in (2, 4):
                             ang = (2.0 * math.pi * idx) / max(1, total_slots)

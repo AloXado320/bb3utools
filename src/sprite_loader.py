@@ -5,6 +5,10 @@ from Qt import QtCore, QtGui
 
 
 # Standard Gameloft BSprite transforms (0..7)
+_TRANS_FLIP_H = (1, 0, 3, 2, 6, 7, 4, 5)
+_TRANS_FLIP_V = (2, 3, 0, 1, 5, 4, 7, 6)
+_TRANS_ROT90 = (4, 5, 6, 7, 3, 2, 1, 0)
+
 def _apply_transform(img: QtGui.QImage, transform: int) -> QtGui.QImage:
     t = transform & 7
     if t == 0 or img.isNull():
@@ -15,7 +19,7 @@ def _apply_transform(img: QtGui.QImage, transform: int) -> QtGui.QImage:
         return img.mirrored(False, True)
     if t == 3:
         return img.mirrored(True, True)
-    # 4: Rot90, 5: FlipH+Rot90, 6: FlipH+Rot270, 7: Rot270
+    # l_gt8000.java i[]={0,2,1,3,5,7,4,6}: 4=Rot90, 5=FlipH+Rot90, 6=FlipH+Rot270, 7=Rot270
     if t == 4:
         return img.transformed(QtGui.QTransform().rotate(90))
     if t == 5:
@@ -511,6 +515,22 @@ class BSprite:
                 out.extend([(b >> s) & 1 for s in range(7, -1, -1)])
         elif fmt == 22018:
             out = list(chunk[:total])
+        elif fmt == -23198:  # A256_I256
+            for i in range(1, min(clen, total * 2), 2):
+                out.append(chunk[i])
+        elif fmt == -23978:  # A256_I256RLE (color indices stream)
+            while len(out) < total and n < clen:
+                b = chunk[n]
+                n += 1
+                if b > 127:
+                    cnt = b - 128
+                    out.extend(chunk[n : n + cnt])
+                    n += cnt
+                else:
+                    if n >= clen:
+                        break
+                    out.extend([chunk[n]] * b)
+                    n += 1
 
         if len(out) < total:
             out.extend([0] * (total - len(out)))
@@ -740,19 +760,37 @@ class BSprite:
             sub = (fl & 0x10) != 0
 
             if sub:
-                nx = (ox - dx) if (flags & 1) else (ox + dx)
-                ny = (oy - dy) if (flags & 2) else (oy + dy)
-                self._collect_frame_draws(target, nx, ny, flags ^ (fl & 0xF), pal_idx, out, depth + 1)
+                nt = fl & 7
+                if flags & 1:
+                    nt = _TRANS_FLIP_H[nt]
+                    dx = -dx
+                if flags & 2:
+                    nt = _TRANS_FLIP_V[nt]
+                    dy = -dy
+                if flags & 4:
+                    nt = _TRANS_ROT90[nt]
+                    dx, dy = -dy, dx
+                self._collect_frame_draws(target, ox + dx, oy + dy, nt, pal_idx, out, depth + 1)
             else:
                 if not (0 <= target < self.num_modules):
                     continue
                 mw = self.mod_w[target] & 0xFF
                 mh = self.mod_h[target] & 0xFF
-                nx = (ox - (dx + mw)) if (flags & 1) else (ox + dx)
-                ny = (oy - (dy + mh)) if (flags & 2) else (oy + dy)
-                img = _apply_transform(self.get_module_image(target, pal_idx), flags ^ (fl & 0xF))
+                nt = fl & 7
+                if nt & 4:
+                    mw, mh = mh, mw
+                if flags & 1:
+                    nt = _TRANS_FLIP_H[nt]
+                    dx = -dx - mw
+                if flags & 2:
+                    nt = _TRANS_FLIP_V[nt]
+                    dy = -dy - mh
+                if flags & 4:
+                    nt = _TRANS_ROT90[nt]
+                    dx, dy = -dy - mh, dx
+                img = _apply_transform(self.get_module_image(target, pal_idx), nt)
                 if not img.isNull():
-                    out.append((nx, ny, img))
+                    out.append((ox + dx, oy + dy, img))
 
     def render_frame_with_origin(self, frame_idx: int, pal_idx: int = 0) -> Tuple[QtGui.QImage, int, int]:
         draws: List[Tuple[int, int, QtGui.QImage]] = []
@@ -1342,9 +1380,9 @@ class BrickTilesetResolver:
         # (i.a(short[][]) -> i.e[][]) and drawn directly as sprite frame tile_id-1
         # of /9[10] (a[50]); they intentionally have no anchor in /16[82].
         if self.profile == "full" and bdef is not None and len(bdef) > 3 and int(bdef[3]) == 16:
-            img = self.sprite.render_frame(tile_id - 1, pal_idx)
+            img, ox, oy = self.sprite.render_frame_with_origin(tile_id - 1, pal_idx)
             if not img.isNull():
-                res = BrickRender(QtGui.QPixmap.fromImage(img), 0, 0)
+                res = BrickRender(QtGui.QPixmap.fromImage(img), -ox, -oy)
                 self._render_cache[key] = res
                 return res
 
@@ -1358,11 +1396,11 @@ class BrickTilesetResolver:
                 if sp is not None:
                     if len(sp.anim_aframe_count) > 1:
                         img, ox, oy = sp.render_anim_frame_with_origin(1, 0, 0)
-                        off_x, off_y = (tp // 2) - ox, (tp // 2) - oy
+                        off_x, off_y = (span_w * tp) // 2 - ox, (span_h * tp) // 2 - oy
                     else:
                         img = sp.render_frame(0, 0)
-                        off_x = -max(0, (img.width() - tp) // 2)
-                        off_y = -max(0, (img.height() - tp) // 2)
+                        off_x = (span_w * tp - img.width()) // 2
+                        off_y = (span_h * tp - img.height()) // 2
                     if not img.isNull():
                         res = BrickRender(QtGui.QPixmap.fromImage(img), off_x, off_y)
                         self._render_cache[key] = res
@@ -1471,14 +1509,24 @@ class BrickTilesetResolver:
                     7 <= var <= 10 and (mat in (1, 2, 3, 4, 7, 9) if self.profile == "full" else mat < 5)
                 )
                 if stretchable:
-                    for dx in (0, 1):
-                        if 0 <= n8 < rows_n and 0 <= n7 + dx < cols_n:
-                            f_tid = int(self.tileset_grid[n8][n7 + dx])
-                            if f_tid > 0:
-                                im = self.sprite.render_frame(f_tid - 1, pal_idx)
-                                if not im.isNull():
-                                    p.drawImage(dx * tp, 0, im)
-                                    drew_any = True
+                    if span_w > 1:
+                        for dx in (0, 1):
+                            if 0 <= n8 < rows_n and 0 <= n7 + dx < cols_n:
+                                f_tid = int(self.tileset_grid[n8][n7 + dx])
+                                if f_tid > 0:
+                                    im, ox, oy = self.sprite.render_frame_with_origin(f_tid - 1, pal_idx)
+                                    if not im.isNull():
+                                        p.drawImage(dx * tp - ox, -oy, im)
+                                        drew_any = True
+                    else:
+                        for dy in (0, 1):
+                            if 0 <= n8 + dy < rows_n and 0 <= n7 < cols_n:
+                                f_tid = int(self.tileset_grid[n8 + dy][n7])
+                                if f_tid > 0:
+                                    im, ox, oy = self.sprite.render_frame_with_origin(f_tid - 1, pal_idx)
+                                    if not im.isNull():
+                                        p.drawImage(-ox, dy * tp - oy, im)
+                                        drew_any = True
                 else:
                     for dx in range(span_w):
                         ix = 0 if dx == 0 else (2 if dx == span_w - 1 else 1)
@@ -1488,9 +1536,9 @@ class BrickTilesetResolver:
                             if 0 <= tr < rows_n and 0 <= tc < cols_n:
                                 f_tid = int(self.tileset_grid[tr][tc])
                                 if f_tid > 0:
-                                    im = self.sprite.render_frame(f_tid - 1, pal_idx)
+                                    im, ox, oy = self.sprite.render_frame_with_origin(f_tid - 1, pal_idx)
                                     if not im.isNull():
-                                        p.drawImage(dx * tp, dy * tp, im)
+                                        p.drawImage(dx * tp - ox, dy * tp - oy, im)
                                         drew_any = True
 
         if beh == 20:

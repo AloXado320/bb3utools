@@ -570,11 +570,17 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
         self._arc11_entries = arc11_entries
         self._ts_sprite = None
 
-        if arc11_entries is not None and len(arc11_entries) > ARC11_BRICK_TILESET_ENTRY and arc11_entries[ARC11_BRICK_TILESET_ENTRY]:
+        ts_idx = self._ts_entry_idx()
+        if arc11_entries is not None and len(arc11_entries) > ts_idx and arc11_entries[ts_idx]:
             try:
-                self._ts_sprite = BSprite(arc11_entries[ARC11_BRICK_TILESET_ENTRY])
+                self._ts_sprite = BSprite(arc11_entries[ts_idx])
             except Exception:
                 self._ts_sprite = None
+
+        if self._level_model is not None and getattr(self._level_model, "is_full", False):
+            self.left_box.setTitle("Blocks (/16[1] + /16[82])")
+        else:
+            self.left_box.setTitle("Blocks (/14[1] + /14[38])")
 
         has_data = self._level_model is not None and self._ts_sprite is not None
         self.btn_new_block.setEnabled(has_data and (self._ts_sprite.flags & 0x1000000) != 0)
@@ -591,6 +597,12 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
         self._populate_hp_tiers()
         self._refresh_palette_picker()
         self._populate_block_list(select_tile_id=prev_tile)
+
+    def _ts_entry_idx(self) -> int:
+        return self._resolver.si_tileset_entry if self._resolver is not None else ARC11_BRICK_TILESET_ENTRY
+
+    def _sprite_arc_name(self) -> str:
+        return self._resolver.sprite_archive_name if self._resolver is not None else "11"
 
     def _current_palette_idx(self) -> int:
         return int(self.palette_combo.currentData()) if self.palette_combo.count() > 0 else 0
@@ -640,14 +652,25 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
         bdef = self._resolver.get_brick_def(tile_id)
         if not bdef:
             return None
+        arc_name = self._sprite_arc_name()
+        is_full = getattr(self._resolver, "profile", "lite") == "full"
         hp_tier = bdef[3] if len(bdef) > 3 else -1
         beh = bdef[5] if len(bdef) > 5 else -1
-        if hp_tier == 12:
-            return ("11", ARC11_FALLING_BLOCK_ENTRY, "Animations", 1)
+        if is_full and hp_tier == 12:
+            if beh == 29:
+                return (arc_name, 48, "Animations", 1)
+            if beh == 21:
+                return (arc_name, 16, "Frames", 0)
+        elif hp_tier == 12:
+            return (arc_name, self._resolver.si_falling_entry, "Animations", 1)
         if beh == 19:
-            return ("11", ARC11_SWITCH_ENTRY, "Frames", 0)
-        if beh == 20:
-            return ("11", ARC11_MYSTERY_ENTRY, "Frames", 0)
+            return (arc_name, self._resolver.si_switch_entry, "Frames", 0)
+        if is_full and len(bdef) > 8 and int(bdef[8]) >= 0:
+            handle_entry = {62: 25, 64: 26, 66: 27, 70: 28}.get(62 + int(bdef[8]))
+            if handle_entry is not None:
+                return (arc_name, handle_entry, "Frames", 0)
+        if beh == 20 and self._resolver.si_mystery_entry >= 0:
+            return (arc_name, self._resolver.si_mystery_entry, "Frames", 0)
         if beh == 30:
             attr = self._resolver.attrs_by_id.get(tile_id)
             f_idx = (
@@ -659,8 +682,15 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
                 base = 0 if n6 <= 126 else (8 if n6 <= 130 else 24)
                 step = 2 if n6 <= 126 else 4
                 quad = (n6 - 123) % 4
-                return ("11", ARC11_CURVED_BRICK_ENTRY, "Frames", base + quad * step + (40 if hp_tier == 4 else 0))
-            return ("11", ARC11_CURVED_BRICK_ENTRY, "Frames", 0)
+                return (arc_name, self._resolver.si_curved_entry, "Frames", base + quad * step + (40 if hp_tier == 4 else 0))
+            return (arc_name, self._resolver.si_curved_entry, "Frames", 0)
+        if is_full and beh == 32:
+            attr = self._resolver.attrs_by_id.get(tile_id)
+            f_idx = (
+                self._resolver.brick_index_by_pair.get((int(attr["material_type"]), int(attr["shape_variant"])), -1)
+                if attr else -1
+            )
+            return (arc_name, 44, "Animations", max(0, (f_idx - 148) * 3))
         return None
 
     def _patch_has_base_graphics(self, tile_id: int, patch_tiles: List[List[int]]) -> bool:
@@ -690,25 +720,41 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
         bdef = self._resolver.get_brick_def(tile_id)
         if not bdef:
             return QtGui.QImage(), (0, 0)
+        is_full = getattr(self._resolver, "profile", "lite") == "full"
         tp = self._tile_px()
         hp_tier = bdef[3] if len(bdef) > 3 else -1
         beh = bdef[5] if len(bdef) > 5 else -1
         parts: List[Tuple[QtGui.QImage, int, int]] = []
 
-        if hp_tier == 12:
-            sp = self._resolver.get_arc11_sprite(ARC11_FALLING_BLOCK_ENTRY)
+        if is_full and hp_tier == 12:
+            if beh == 29:
+                sp = self._resolver.get_arc11_sprite(48)
+                if sp is not None:
+                    parts.extend(sp.collect_anim_render_parts(1, 0, (pw * tp) // 2, (ph * tp) // 2, 0))
+            elif beh == 21:
+                sp = self._resolver.get_arc11_sprite(16)
+                if sp is not None:
+                    parts.extend(sp.collect_frame_render_parts(0, 0, 0, 0))
+        elif hp_tier == 12:
+            sp = self._resolver.get_arc11_sprite(self._resolver.si_falling_entry)
             if sp is not None:
                 parts.extend(sp.collect_anim_render_parts(1, 0, 0, 0, 0))
         elif beh == 19:
-            sp = self._resolver.get_arc11_sprite(ARC11_SWITCH_ENTRY)
+            sp = self._resolver.get_arc11_sprite(self._resolver.si_switch_entry)
             if sp is not None:
                 for k in range(pw):
                     parts.extend(sp.collect_frame_render_parts(0 if k == 0 else (2 if k == pw - 1 else 1), k * tp, 0, 0))
-        elif beh == 20:
-            sp = self._resolver.get_arc11_sprite(ARC11_MYSTERY_ENTRY)
+        elif is_full and len(bdef) > 8 and int(bdef[8]) >= 0:
+            handle_entry = {62: 25, 64: 26, 66: 27, 70: 28}.get(62 + int(bdef[8]))
+            sp = self._resolver.get_arc11_sprite(handle_entry) if handle_entry is not None else None
+            if sp is not None:
+                ox_p, oy_p = ((pw * tp) // 2, (ph * tp) // 2) if beh in (20, 31) else (0, 0)
+                parts.extend(sp.collect_frame_render_parts(0, ox_p, oy_p, 0))
+        elif beh == 20 and self._resolver.si_mystery_entry >= 0:
+            sp = self._resolver.get_arc11_sprite(self._resolver.si_mystery_entry)
             if sp is not None:
                 parts.extend(sp.collect_frame_render_parts(0, (pw * tp) // 2, (ph * tp) // 2, 0))
-        elif beh == 30:
+        elif beh in (30, 32):
             render = self._resolver.get_brick_render(tile_id, pw, ph, 0)
             if not render.pixmap.isNull():
                 return render.pixmap.toImage(), (render.offset_x, render.offset_y)
@@ -791,15 +837,22 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
             return []
         attr = self._resolver.attrs_by_id.get(tile_id)
         rule = self._resolver.get_brick_rule(tile_id)
+        bdef = self._resolver.get_brick_def(tile_id)
         if not attr or rule is None:
             return []
+        is_full = getattr(self._resolver, "profile", "lite") == "full"
+        if is_full and bdef is not None and len(bdef) > 3 and int(bdef[3]) == 16:
+            return [[tile_id]]
         anchor = self._resolver._patch_lookup.get(int(attr["raw_byte"]) & 0xFF)
         if anchor is None:
             return []
         n7, n8 = anchor
         mat, var = int(attr["material_type"]), int(attr["shape_variant"])
         rw, rh = rule
-        pw, ph = (2, 1) if (7 <= var <= 10 and mat < 5) else (3 if rw == 0 else max(1, min(3, rw)), 3 if rh == 0 else max(1, min(3, rh)))
+        if 7 <= var <= 10 and (mat in (1, 2, 3, 4, 7, 9) if is_full else mat < 5):
+            pw, ph = (1, 2) if (rw == 1 and rh == 2) else (2, 1)
+        else:
+            pw, ph = (3 if rw == 0 else max(1, min(3, rw)), 3 if rh == 0 else max(1, min(3, rh)))
         grid = self._resolver.tileset_grid
         rows_n, cols_n = len(grid), len(grid[0])
         return [
@@ -820,9 +873,9 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
             for cx in range(pw):
                 tid = self._patch_tiles[ry][cx]
                 if tid > 0:
-                    im = self._ts_sprite.render_frame(tid - 1, pal_idx)
+                    im, ox, oy = self._ts_sprite.render_frame_with_origin(tid - 1, pal_idx)
                     if not im.isNull():
-                        p.drawImage(cx * tp, ry * tp, im)
+                        p.drawImage(cx * tp - ox, ry * tp - oy, im)
         p.end()
         return canvas
 
@@ -854,7 +907,7 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
             self.btn_edit_sprite.setText("Edit /%s[%02d] in Sprites ->" % (ext[0], ext[1]))
         else:
             self.btn_edit_sprite.setEnabled(False)
-            self.btn_edit_sprite.setText("No External /11 Sprite")
+            self.btn_edit_sprite.setText("No External /%s Sprite" % self._sprite_arc_name())
 
         ph, pw = (len(self._patch_tiles), len(self._patch_tiles[0])) if self._patch_tiles else (
             self._resolver.get_stamp_constraints(tid)[5], self._resolver.get_stamp_constraints(tid)[2]
@@ -927,13 +980,14 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
         pal = self._current_palette_idx()
         argb = self._ts_sprite.palettes[pal][color_idx]
         init = QtGui.QColor((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >> 24) & 0xFF)
-        chosen = QtWidgets.QColorDialog.getColor(init, self, "Edit /11[3] Color #%d" % color_idx, QtWidgets.QColorDialog.ShowAlphaChannel)
+        lbl = "/%s[%d]" % (self._sprite_arc_name(), self._ts_entry_idx())
+        chosen = QtWidgets.QColorDialog.getColor(init, self, "Edit %s Color #%d" % (lbl, color_idx), QtWidgets.QColorDialog.ShowAlphaChannel)
         if not chosen.isValid():
             return
         new_argb = (chosen.alpha() << 24) | (chosen.red() << 16) | (chosen.green() << 8) | chosen.blue()
         self._ts_sprite.set_palette_color(pal, color_idx, new_argb)
         self._refresh_palette_picker()
-        self._commit_ts_sprite_now("Updated /11[3] pal %d color #%d." % (pal, color_idx))
+        self._commit_ts_sprite_now("Updated %s pal %d color #%d." % (lbl, pal, color_idx))
 
     def _on_pixel_painted(self, px: int, py: int, is_erase: bool) -> None:
         if self._ts_sprite is None or not self._patch_tiles:
@@ -978,7 +1032,7 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
 
     def _schedule_sync(self) -> None:
         if self._arc11_entries is not None and self._ts_sprite is not None:
-            self._arc11_entries[ARC11_BRICK_TILESET_ENTRY] = self._ts_sprite.to_bytes()
+            self._arc11_entries[self._ts_entry_idx()] = self._ts_sprite.to_bytes()
             self._pending_sync = True
             self._sync_timer.start()
 
@@ -988,13 +1042,13 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
             return
         self._pending_sync = False
         self.tileset_modified.emit()
-        self.status_message.emit("Saved pixel edits for block #%03d to /11[3]." % self._selected_tile_id)
+        self.status_message.emit("Saved pixel edits for block #%03d to /%s[%d]." % (self._selected_tile_id, self._sprite_arc_name(), self._ts_entry_idx()))
 
     def _commit_ts_sprite_now(self, msg: str) -> None:
         self._sync_timer.stop()
         self._pending_sync = False
         if self._arc11_entries is not None and self._ts_sprite is not None:
-            self._arc11_entries[ARC11_BRICK_TILESET_ENTRY] = self._ts_sprite.to_bytes()
+            self._arc11_entries[self._ts_entry_idx()] = self._ts_sprite.to_bytes()
         self.tileset_modified.emit()
         self.status_message.emit(msg)
 
@@ -1081,8 +1135,9 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
         cfg = dlg.get_config()
         pw, ph, mat, var = cfg["patch_w"], cfg["patch_h"], cfg["mat"], cfg["var"]
         next_tid = len(self._ts_sprite.frame_fmod_count) + 1
-        if next_tid + pw * ph - 1 > 254:
-            QtWidgets.QMessageBox.warning(self, "Limit", "Not enough free tile IDs (max 254).")
+        max_tid = 65534 if getattr(self._level_model, "is_full", False) else 254
+        if next_tid + pw * ph - 1 > max_tid:
+            QtWidgets.QMessageBox.warning(self, "Limit", "Not enough free tile IDs (max %d)." % max_tid)
             return
 
         tile_ids = list(range(next_tid, next_tid + pw * ph))
