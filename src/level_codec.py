@@ -121,10 +121,10 @@ FULL_OPCODE_META: Dict[int, Tuple[str, List[Tuple[int, str, str]]]] = {
     47: ("Spawn Kinematic Object (type 3)", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "flag"),
     ]),
-    48: ("Spawn Kinematic Object (group)", [
+    48: ("Enemy / Boss Spawner", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
-        (7, "u16", "p0"), (9, "u16", "p1"), (11, "u16", "p2"),
-        (13, "s16", "p3"), (15, "u16", "p4"), (17, "u16", "p5"),
+        (7, "u16", "active"), (9, "u16", "enemy_type"), (11, "s16", "patrol_dx"),
+        (13, "s16", "patrol_dy"), (15, "u16", "patrol_w"), (17, "u16", "patrol_h"),
         (19, "u16", "p6"), (21, "u16", "p7"), (23, "u16", "p8"),
         (25, "u16", "p9"), (27, "u16", "p10"), (29, "u16", "p11"),
         (31, "u16", "p12"),

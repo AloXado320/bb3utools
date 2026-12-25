@@ -26,6 +26,21 @@ MATERIAL_COLORS: Dict[int, QtGui.QColor] = {
     15: QtGui.QColor("#E71D36"),
 }
 
+# OP48 enemy_type (p1) -> (/9 entry_idx, idle_anim_idx) from k_gts8000.java
+_FULL_ENEMY_SPRITES: Dict[int, Tuple[int, int]] = {
+    0: (60, 1),   # Regular green enemy
+    1: (67, 6),   # Serpent boss
+    2: (61, 1),   # Blue catcher enemy
+    4: (62, 3),   # Multi-part boss
+    5: (63, 3),   # Boss 5
+    6: (70, 0),   # Boss 6
+    7: (70, 6),   # Boss 6 clone L
+    8: (70, 6),   # Boss 6 clone R
+    9: (66, 0),   # Boss 9
+    11: (64, 0),  # Boss 11
+    13: (73, 0),  # Boss 13
+}
+
 
 class SnapshotHistory:
     def __init__(self, max_steps: int = 50) -> None:
@@ -437,12 +452,41 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 if pw <= 0 or ph <= 0:
                     pw, ph = 100.0 * sf, 90.0 * sf
                 draw_rect(px, py, pw, ph, QtGui.QColor("#00E5FF"))
+                sp_goal = resolver.get_arc11_sprite(53)
+                if sp_goal is not None:
+                    im = sp_goal.render_frame(0, 0)
+                    if not im.isNull():
+                        gw, gh = im.width() * sf, im.height() * sf
+                        painter.drawImage(
+                            QtCore.QRectF(px + (pw - gw) / 2.0, py + (ph - gh) / 2.0, gw, gh), im
+                        )
                 painter.setPen(QtGui.QColor("#B2EBF2"))
                 painter.drawText(int(px) + 2, int(py) + 11, "GOAL #%d" % int(f.get("id", 0)))
             elif op == 48:
-                # Kinematic spawner/entity (center object in GT-S8000 levels).
-                if not draw_sprite(61, px, py):
-                    draw_rect(px, py, max(20.0, 48.0 * sf), max(20.0, 48.0 * sf), QtGui.QColor("#64B5F6"))
+                # Enemy / boss spawner (k_gts8000.java): enemy_type selects /9 sprite and idle anim.
+                etype = int(f.get("enemy_type", f.get("p1", 0)))
+                sp_entry, anim_id = _FULL_ENEMY_SPRITES.get(etype, (60, 1))
+                sp = resolver.get_arc11_sprite(sp_entry)
+                drew_enemy = False
+                if sp is not None:
+                    if 0 <= anim_id < len(sp.anim_aframe_count):
+                        im, ox, oy = sp.render_anim_frame_with_origin(anim_id, 0, pal)
+                    else:
+                        im, ox, oy = sp.render_frame_with_origin(0, pal)
+                    if not im.isNull():
+                        painter.drawImage(
+                            QtCore.QRectF(px - ox * sf, py - oy * sf, im.width() * sf, im.height() * sf), im
+                        )
+                        drew_enemy = True
+                if not drew_enemy:
+                    draw_rect(px - 20.0 * sf, py - 20.0 * sf, 40.0 * sf, 40.0 * sf, QtGui.QColor("#64B5F6"))
+                if selected:
+                    pat_dx = int(f.get("patrol_dx", f.get("p2", 0)))
+                    pat_dy = int(f.get("patrol_dy", f.get("p3", 0)))
+                    pat_w = int(f.get("patrol_w", f.get("p4", 0)))
+                    pat_h = int(f.get("patrol_h", f.get("p5", 0)))
+                    if pat_w > 0 and pat_h > 0:
+                        draw_rect((x + pat_dx) * sf, (y + pat_dy) * sf, pat_w * sf, pat_h * sf, QtGui.QColor("#64B5F6"))
             elif op == 52:
                 draw_rect(px, py, pw, ph, QtGui.QColor("#FFD54F"))
                 painter.setPen(QtGui.QColor("#FFE082"))
@@ -543,11 +587,6 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 )
                 painter.setPen(QtGui.QPen(col_c, pen_w))
                 painter.drawRect(ec * cs + 1, er * cs + 1, cs - 2, cs - 2)
-                if ev["type"] == "star" and self.tileset_resolver is not None and self.tileset_resolver.profile == "full":
-                    sim = self.tileset_resolver.get_arc11_frame_image(53, 0, 0)
-                    if not sim.isNull():
-                        sw_px, sh_px = sim.width() * self.scale_factor, sim.height() * self.scale_factor
-                        painter.drawImage(QtCore.QRectF(ec * cs + (cs - sw_px) / 2.0, er * cs + (cs - sh_px) / 2.0, sw_px, sh_px), sim)
 
         self._draw_event_entities(painter, self.scale_factor)
 
