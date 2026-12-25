@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from Qt import QtCore, QtGui, QtWidgets
 
+from src.level_codec import decode_full_opcode_fields
 from src.sprite_loader import BrickTilesetResolver
 
 
@@ -96,8 +97,10 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         self.tileset_resolver: Optional[BrickTilesetResolver] = None
         self.active_palette = 0
         self.bg_pixmap = QtGui.QPixmap()
+        self.bg_preserve_aspect = False
         self.show_background = True
         self.show_event_guides = True
+        self.show_event_entities = True
         self.show_tile_ids = False
         self.selected_event_idx = -1
         self.active_tile_id = 0
@@ -361,6 +364,131 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 painter.drawLine(px - r, py - r, px + r, py + r)
                 painter.drawLine(px - r, py + r, px + r, py - r)
 
+    def _full_event_fields(self, ev: Dict[str, Any]) -> Dict[str, Any]:
+        op = ev.get("opcode")
+        if op is None:
+            return {}
+        try:
+            data = bytes.fromhex(str(ev.get("hex", "")))
+        except ValueError:
+            data = b""
+        return decode_full_opcode_fields(int(op), data)
+
+    def _draw_event_entities(self, painter: QtGui.QPainter, sf: int) -> None:
+        resolver = self.tileset_resolver
+        if not self.show_event_entities or resolver is None:
+            return
+        # Event/entity sprites use their own default palette in the game code;
+        # only the brick tileset sprite is retinted with the world palette.
+        pal = 0
+
+        def draw_sprite(entry: int, x: float, y: float, frame: int = 0) -> bool:
+            im = resolver.get_arc11_frame_image(entry, frame, pal)
+            if im.isNull():
+                return False
+            w = int(round(im.width() * sf))
+            h = int(round(im.height() * sf))
+            painter.drawImage(QtCore.QRectF(x, y, w, h), im)
+            return True
+
+        def draw_rect(x: float, y: float, w: float, h: float, color: QtGui.QColor) -> None:
+            painter.save()
+            fill = QtGui.QColor(color)
+            fill.setAlpha(38)
+            painter.fillRect(QtCore.QRectF(x, y, w, h), fill)
+            painter.setPen(QtGui.QPen(color, 1, QtCore.Qt.DashLine))
+            painter.drawRect(QtCore.QRectF(x, y, w, h))
+            painter.restore()
+
+        painter.save()
+        for idx, ev in enumerate(self.events):
+            ev_type = str(ev.get("type", ""))
+            if ev_type in ("powerup", "star"):
+                continue
+            if not (ev_type.startswith("full_op_") or ev_type == "script_op" or "opcode" in ev):
+                continue
+            op = ev.get("opcode")
+            if op is None:
+                continue
+            op = int(op)
+            f = self._full_event_fields(ev)
+            x = f.get("x")
+            y = f.get("y")
+            w = f.get("w")
+            h = f.get("h")
+            if x is None or y is None:
+                continue
+            px = float(x) * sf
+            py = float(y) * sf
+            pw = float(w if w is not None else 0) * sf
+            ph = float(h if h is not None else 0) * sf
+            selected = idx == self.selected_event_idx
+
+            if op == 40:
+                # Spawn entity: type 1 is the purple arrow marker block (GT-S8000).
+                ftype = int(f.get("type", 0))
+                if pw <= 0 or ph <= 0:
+                    pw, ph = 100.0 * sf, 90.0 * sf
+                if ftype == 1:
+                    im = resolver.get_arc11_frame_image(43, 0, pal)
+                    if not im.isNull():
+                        target_h = max(6, int(ph / 3.4))
+                        target_w = max(4, int(im.width() * target_h / max(1, im.height())))
+                        if target_w > pw * 0.65:
+                            target_w = max(2, int(pw * 0.65))
+                            target_h = max(2, int(im.height() * target_w / max(1, im.width())))
+                        scaled = im.scaled(
+                            target_w, target_h, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation
+                        )
+                        gap = max(1, int((ph - target_h * 3) / 4))
+                        cx = px + pw / 2.0
+                        sy = py + gap
+                        for k in range(3):
+                            painter.drawImage(
+                                QtCore.QRectF(cx - scaled.width() / 2.0, sy + k * (target_h + gap), scaled.width(), scaled.height()),
+                                scaled,
+                            )
+                        if selected:
+                            draw_rect(px, py, pw, ph, QtGui.QColor("#FFB74D"))
+                        continue
+                draw_rect(px, py, pw, ph, QtGui.QColor("#FFB74D"))
+                painter.setPen(QtGui.QColor("#FFE0B2"))
+                painter.drawText(int(px) + 2, int(py) + 11, "OP40 #%d" % int(f.get("id", 0)))
+            elif op == 48:
+                # Kinematic spawner/entity (center object in GT-S8000 levels).
+                if not draw_sprite(61, px, py):
+                    draw_rect(px, py, max(20.0, 48.0 * sf), max(20.0, 48.0 * sf), QtGui.QColor("#64B5F6"))
+            elif op == 52:
+                draw_rect(px, py, pw, ph, QtGui.QColor("#FFD54F"))
+                painter.setPen(QtGui.QColor("#FFE082"))
+                painter.drawText(int(px) + 2, int(py) + 11, "FX #%d" % int(f.get("id", 0)))
+            elif op == 39:
+                draw_rect(px, py, pw, ph, QtGui.QColor("#4DD0E1"))
+                painter.setPen(QtGui.QColor("#80DEEA"))
+                painter.drawText(int(px) + 2, int(py) + 11, "ZONE #%d" % int(f.get("id", 0)))
+            elif op == 54 or op == 83:
+                draw_rect(px, py, pw, ph, QtGui.QColor("#BA68C8"))
+            elif op == 45:
+                r = max(2, int(2.5 * sf))
+                col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#FFD54F")
+                painter.setPen(QtGui.QPen(col, 1))
+                painter.setBrush(QtGui.QColor(255, 213, 79, 90))
+                painter.drawEllipse(QtCore.QPointF(px, py), r, r)
+                painter.setBrush(QtCore.Qt.NoBrush)
+            elif op in (80, 81, 82, 84, 85, 47, 34, 35, 3, 49, 50, 51, 53):
+                r = max(2, int(2.0 * sf))
+                col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#80CBC4")
+                painter.setPen(QtGui.QPen(col, 1))
+                painter.drawLine(QtCore.QPointF(px - r, py), QtCore.QPointF(px + r, py))
+                painter.drawLine(QtCore.QPointF(px, py - r), QtCore.QPointF(px, py + r))
+            elif op in (14, 15, 16) and pw > 0 and ph > 0:
+                draw_rect(px, py, pw, ph, QtGui.QColor("#CFD8DC"))
+            elif op == 36:
+                if pw > 0 and ph > 0:
+                    draw_rect(px, py, pw, ph, QtGui.QColor("#90CAF9"))
+            # script_op (100): triggers are intentionally not drawn by default.
+        painter.restore()
+
     def paintEvent(self, event) -> None:
         painter = QtGui.QPainter(self)
         painter.fillRect(self.rect(), QtGui.QColor("#14171D"))
@@ -371,7 +499,17 @@ class LevelCanvasWidget(QtWidgets.QWidget):
 
         h, w, cs = len(self.grid), len(self.grid[0]), self.cell_size
         if self.show_background and not self.bg_pixmap.isNull():
-            painter.drawPixmap(0, 0, w * cs, h * cs, self.bg_pixmap)
+            if self.bg_preserve_aspect:
+                scaled_bg = self.bg_pixmap.scaledToWidth(
+                    max(1, w * cs), QtCore.Qt.SmoothTransformation
+                )
+                ty = 0
+                target_h = max(1, h * cs)
+                while ty < target_h:
+                    painter.drawPixmap(0, ty, scaled_bg)
+                    ty += scaled_bg.height()
+            else:
+                painter.drawPixmap(0, 0, w * cs, h * cs, self.bg_pixmap)
 
         painter.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 32), 1))
         for r in range(h + 1):
@@ -403,6 +541,8 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 )
                 painter.setPen(QtGui.QPen(col_c, pen_w))
                 painter.drawRect(ec * cs + 1, er * cs + 1, cs - 2, cs - 2)
+
+        self._draw_event_entities(painter, self.scale_factor)
 
         if self.show_event_guides:
             self._draw_event_guides(painter)

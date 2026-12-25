@@ -1176,6 +1176,12 @@ class BrickTilesetResolver:
                 return None
         return None
 
+    def get_arc11_frame_image(self, entry_idx: int, frame_idx: int = 0, pal_idx: int = 0) -> QtGui.QImage:
+        sp = self.get_arc11_sprite(entry_idx)
+        if sp is None:
+            return QtGui.QImage()
+        return sp.render_frame(frame_idx, pal_idx)
+
     def get_world_palette(self, world_idx: int) -> int:
         if 0 <= world_idx < len(self.world_configs) and len(self.world_configs[world_idx]) > 5:
             p = int(self.world_configs[world_idx][5])
@@ -1186,6 +1192,11 @@ class BrickTilesetResolver:
         if 0 <= world_idx < len(self.world_configs) and len(self.world_configs[world_idx]) > 1:
             return int(self.world_configs[world_idx][1])
         return max(0, world_idx)
+
+    def get_world_bg_palette(self, world_idx: int) -> int:
+        if 0 <= world_idx < len(self.world_configs) and len(self.world_configs[world_idx]) > 14:
+            return int(self.world_configs[world_idx][14])
+        return 0
 
     def get_brick_def(self, tile_id: int) -> Optional[List[int]]:
         attr = self.attrs_by_id.get(tile_id)
@@ -1332,6 +1343,39 @@ class BrickTilesetResolver:
                 self._render_cache[key] = res
                 return res
 
+        # GT-S8000 special rule type 12 pickups/spawn objects. They are not
+        # rendered through the tileset map: behavior 29 uses /9[48] (star,
+        # handle 88) centered on the cell; behavior 21 uses /9[16] (handle 56).
+        if self.profile == "full" and bdef is not None and len(bdef) > 5 and int(bdef[3]) == 12:
+            kind = int(bdef[5])
+            if kind == 29:
+                sp = self.get_arc11_sprite(48)
+                if sp is not None:
+                    img = sp.render_frame(0, 0)
+                    if not img.isNull():
+                        off_x = -max(0, (img.width() - tp) // 2)
+                        off_y = -max(0, (img.height() - tp) // 2)
+                        res = BrickRender(QtGui.QPixmap.fromImage(img), off_x, off_y)
+                        self._render_cache[key] = res
+                        return res
+            elif kind == 21:
+                sp = self.get_arc11_sprite(16)
+                if sp is not None:
+                    img = sp.render_frame(0, 0)
+                    if not img.isNull():
+                        target_w = max(1, span_w * tp)
+                        target_h = max(1, span_h * tp)
+                        scaled = img.scaled(
+                            target_w, target_h, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation
+                        )
+                        res = BrickRender(
+                            QtGui.QPixmap.fromImage(scaled),
+                            (target_w - scaled.width()) // 2,
+                            (target_h - scaled.height()) // 2,
+                        )
+                        self._render_cache[key] = res
+                        return res
+
         # Curved bricks (behavior == 30) drawn from /11[4] (k.a[57])
         if beh == 30:
             f_idx = self.brick_index_by_pair.get((mat, var), -1)
@@ -1434,6 +1478,28 @@ class BrickTilesetResolver:
                 if not im.isNull():
                     p.drawImage((span_w * tp - im.width()) // 2, (span_h * tp - im.height()) // 2, im)
                     drew_any = True
+
+        # GT-S8000 attached brick effects (rule values[8] -> handle 62 + value).
+        # In c_gts8000.java this creates an r(1) attached to the brick: centered
+        # for behaviors 20/31, top-left aligned otherwise. Known handles:
+        # 62 -> /9[25], 64 -> /9[26], 66 -> /9[27], 70 -> /9[28] (blue orb used
+        # by the blue mystery bricks, tile 117).
+        if self.profile == "full" and bdef is not None and len(bdef) > 8:
+            effect_idx = int(bdef[8])
+            if effect_idx >= 0:
+                handle_entry = {62: 25, 64: 26, 66: 27, 70: 28}.get(62 + effect_idx)
+                if handle_entry is not None:
+                    sp = self.get_arc11_sprite(handle_entry)
+                    if sp is not None:
+                        im = sp.render_frame(0, 0)
+                        if not im.isNull():
+                            if beh in (20, 31):
+                                ex = (span_w * tp - im.width()) // 2
+                                ey = (span_h * tp - im.height()) // 2
+                            else:
+                                ex, ey = 0, 0
+                            p.drawImage(ex, ey, im)
+                            drew_any = True
 
         p.end()
         pm = QtGui.QPixmap.fromImage(canvas) if drew_any else QtGui.QPixmap()

@@ -1,12 +1,14 @@
 import copy
 import json
+import math
 import os
+import struct
 from typing import Any, Dict, List, Optional, Tuple
 
 from Qt import QtCore, QtGui, QtWidgets
 
 from src.level_codec import LevelArchiveModel
-from src.sprite_loader import BrickTilesetResolver
+from src.sprite_loader import BSprite, BrickTilesetResolver
 from src.ui.event_editor import EventEditorDialog, default_event_for_type
 from src.ui.level_canvas import LevelCanvasWidget, SnapshotHistory, fallback_color_for_tile
 from src.ui.level_inspector import LevelInspectorPanel
@@ -29,6 +31,7 @@ class LevelEditorTab(QtWidgets.QWidget):
         self._level_model: Optional[LevelArchiveModel] = None
         self._resolver: Optional[BrickTilesetResolver] = None
         self._bg_cache: Dict[int, QtGui.QPixmap] = {}
+        self._bg_bsprite: Dict[int, bool] = {}
         self._histories: Dict[str, SnapshotHistory] = {}
         self._build_ui()
 
@@ -87,6 +90,12 @@ class LevelEditorTab(QtWidgets.QWidget):
         self.chk_guides.setChecked(True)
         self.chk_guides.toggled.connect(self._on_view_options_changed)
         row2.addWidget(self.chk_guides)
+
+        self.chk_events = QtWidgets.QCheckBox("Events")
+        self.chk_events.setChecked(True)
+        self.chk_events.setToolTip("Show level-event entities, indicators and trigger areas")
+        self.chk_events.toggled.connect(self._on_view_options_changed)
+        row2.addWidget(self.chk_events)
 
         self.chk_ids = QtWidgets.QCheckBox("IDs")
         self.chk_ids.toggled.connect(self._on_view_options_changed)
@@ -170,6 +179,7 @@ class LevelEditorTab(QtWidgets.QWidget):
         self._level_model = level_model
         self._resolver = resolver
         self._bg_cache.clear()
+        self._bg_bsprite.clear()
         self._histories.clear()
 
         self.palette_combo.blockSignals(True)
@@ -287,20 +297,160 @@ class LevelEditorTab(QtWidgets.QWidget):
                 self._apply_snapshot(nxt)
                 self.status_message.emit("Redo level edit.")
 
+    def _build_full_bg_pixmap(self, lvl: Dict[str, Any], world_idx: int) -> QtGui.QPixmap:
+        """Render GT-S8000 level background from embedded bg_layers (/10[0]) + OP14 props (/11)."""
+        tp = self._level_model.tile_px if self._level_model else 20
+        lw = max(1, int(lvl.get("width", 23)))
+        lh = max(1, int(lvl.get("height", 35)))
+        canvas = QtGui.QImage(lw * tp, lh * tp, QtGui.QImage.Format_ARGB32)
+        canvas.fill(0xFF14171D)
+        painter = QtGui.QPainter(canvas)
+
+        arc10 = next((v for k, v in self._archive_buffers.items() if k.lstrip("/").lower() == "10"), None)
+        bg_layers = lvl.get("bg_layers", [])
+        if arc10 and arc10[0] and bg_layers:
+            try:
+                sp = BSprite(arc10[0])
+                bg_pal = self._resolver.get_world_bg_palette(world_idx) if self._resolver else 0
+                bg_pal = max(0, min(bg_pal, max(0, sp.num_palettes - 1)))
+                use_frames = len(sp.frame_fmod_count) > 0
+                tile_cache: Dict[int, QtGui.QImage] = {}
+                for layer in bg_layers:
+                    bw, bh = int(layer["width"]), int(layer["height"])
+                    tiles = layer["tiles"]
+                    if bw <= 0 or bh <= 0 or not tiles:
+                        continue
+                    for r in range(lh):
+                        sr = r % bh
+                        row_off = sr * bw
+                        for c in range(lw):
+                            tid = int(tiles[row_off + (c % bw)])
+                            if tid == 255:
+                                continue
+                            im = tile_cache.get(tid)
+                            if im is None:
+                                im = sp.render_frame(tid, bg_pal) if use_frames else sp.get_module_image(tid, bg_pal)
+                                tile_cache[tid] = im
+                            if not im.isNull():
+                                painter.drawImage(c * tp, r * tp, im)
+            except Exception:
+                pass
+
+        # Draw OP14 background props from /11[prop_id]
+        arc11 = next((v for k, v in self._archive_buffers.items() if k.lstrip("/").lower() == "11"), None)
+        if arc11:
+            prop_cache: Dict[int, Optional[BSprite]] = {}
+            for ev in lvl.get("events", []):
+                if int(ev.get("opcode", -1)) != 14 or not ev.get("hex"):
+                    continue
+                raw = bytes.fromhex(ev["hex"])
+                if len(raw) < 11:
+                    continue
+                px, py = struct.unpack_from("<hh", raw, 2)
+                prop_id, frame_id = struct.unpack_from("<HH", raw, 7)
+                if prop_id not in prop_cache:
+                    try:
+                        prop_cache[prop_id] = BSprite(arc11[prop_id]) if prop_id < len(arc11) and arc11[prop_id] else None
+                    except Exception:
+                        prop_cache[prop_id] = None
+                psp = prop_cache[prop_id]
+                if psp is not None:
+                    im, ox, oy = psp.render_frame_with_origin(frame_id, 0)
+                    if not im.isNull():
+                        painter.drawImage(px - ox, py - oy, im)
+
+        painter.end()
+        return QtGui.QPixmap.fromImage(canvas)
+
+    def _build_moving_group_overlays(self, lvl: Dict[str, Any]) -> List[Tuple[float, float, int, int, int]]:
+        """Compute visual brick overlays for OP22 (moving_group) and OP03 (door sub-grid)."""
+        if self._level_model is None or self._resolver is None:
+            return []
+        tp = float(self._level_model.tile_px)
+        attrs_map = self._attrs_map()
+        overlays: List[Tuple[float, float, int, int, int]] = []
+
+        for ev in lvl.get("events", []):
+            op = int(ev.get("opcode", -1))
+            if op == 22 and ev.get("hex"):
+                raw = bytes.fromhex(ev["hex"])
+                if len(raw) < 25:
+                    continue
+                ax, ay = struct.unpack_from("<HH", raw, 2)
+                params = struct.unpack_from("<9H", raw, 7)
+                mode, sub_id, max_bricks = int(params[0]), int(params[3]), int(params[4])
+                spacing_px = struct.unpack_from("<h", raw, 19)[0]
+                sub = self._level_model.moving_subgrids.get(sub_id)
+                if not sub:
+                    continue
+                extracted = self._resolver.extract_bricks_from_grid(sub["grid"])
+                if max_bricks > 0:
+                    extracted = extracted[:max_bricks]
+                total_slots = max_bricks if max_bricks > 0 else max(1, len(extracted))
+                acc = 0
+                for idx, (_, _, tid, sw, sh) in enumerate(extracted):
+                    attr = attrs_map.get(tid)
+                    is_spacer = bool(attr and int(attr["material_type"]) == 14)
+                    if not is_spacer:
+                        if mode == 0:
+                            gx = (ax / tp) - (sw / 2.0)
+                            gy = ((ay / tp) + acc if spacing_px >= 0 else (ay / tp) - acc) + (idx * spacing_px / tp)
+                            overlays.append((gx, gy, tid, sw, sh))
+                        elif mode == 1:
+                            gx = (ax / tp) + acc
+                            gy = (ay / tp) + (idx * spacing_px / tp) - (sh / 2.0)
+                            overlays.append((gx, gy, tid, sw, sh))
+                        elif mode in (2, 4):
+                            ang = (2.0 * math.pi * idx) / max(1, total_slots)
+                            gx = (ax + math.cos(ang) * spacing_px) / tp - (sw / 2.0)
+                            gy = (ay - math.sin(ang) * spacing_px) / tp - (sh / 2.0)
+                            overlays.append((gx, gy, tid, sw, sh))
+                    acc += sh if mode == 0 else sw
+            elif op == 3 and ev.get("hex"):
+                raw = bytes.fromhex(ev["hex"])
+                if len(raw) < 9:
+                    continue
+                ax, ay = struct.unpack_from("<HH", raw, 2)
+                sub_id = struct.unpack_from("<H", raw, 7)[0]
+                sub = getattr(self._level_model, "door_subgrids", {}).get(sub_id)
+                if not sub:
+                    continue
+                for bc, br, tid, sw, sh in self._resolver.extract_bricks_from_grid(sub["grid"]):
+                    overlays.append(((ax / tp) + bc, (ay / tp) + br, tid, sw, sh))
+        return overlays
+
     def _get_world_bg_pixmap(self, world_idx: int) -> QtGui.QPixmap:
         bg_idx = self._resolver.get_world_bg_index(world_idx) if self._resolver else world_idx
         if bg_idx in self._bg_cache:
             return self._bg_cache[bg_idx]
         pm = QtGui.QPixmap()
+        is_bsprite = False
         for name, entries in self._archive_buffers.items():
             if name.lstrip("/").lower() == "7" and 0 <= bg_idx < len(entries) and entries[bg_idx]:
-                pm = QtGui.QPixmap.fromImage(QtGui.QImage.fromData(entries[bg_idx], "PNG"))
+                raw = entries[bg_idx]
+                img = QtGui.QImage.fromData(raw, "PNG")
+                if img.isNull():
+                    # GT-S8000 /7 backgrounds are BSprite images, not PNGs.
+                    try:
+                        sp = BSprite(raw)
+                        if getattr(sp, "frame_fmod_count", None):
+                            img = sp.render_frame(0, 0)
+                        elif sp.num_modules > 0:
+                            img = sp.get_module_image(0, 0)
+                        if not img.isNull():
+                            is_bsprite = True
+                    except Exception:
+                        img = QtGui.QImage()
+                if not img.isNull():
+                    pm = QtGui.QPixmap.fromImage(img)
                 break
         self._bg_cache[bg_idx] = pm
+        self._bg_bsprite[bg_idx] = is_bsprite
         return pm
 
     def refresh_backgrounds(self) -> None:
         self._bg_cache.clear()
+        self._bg_bsprite.clear()
         self._on_layer_selected(self.layer_combo.currentIndex())
 
     def _rebuild_layer_combo(self, select_layer: Tuple[str, int] = ("base", 0)) -> None:
@@ -354,9 +504,18 @@ class LevelEditorTab(QtWidgets.QWidget):
             self._resolver.get_world_palette(world_idx) if self._resolver else 0
         )
         self.palette_panel.populate(self._level_model, self._resolver, pal_idx, fallback_color_for_tile)
+        if self._level_model.is_full and kind == "campaign":
+            bg_pm = self._build_full_bg_pixmap(obj, world_idx)
+            self.canvas.bg_preserve_aspect = False
+        else:
+            bg_pm = self._get_world_bg_pixmap(world_idx)
+            bg_idx = self._resolver.get_world_bg_index(world_idx) if self._resolver else world_idx
+            self.canvas.bg_preserve_aspect = bool(self._bg_bsprite.get(bg_idx, False))
+        if hasattr(self.canvas, "moving_overlays"):
+            self.canvas.moving_overlays = self._build_moving_group_overlays(obj) if kind == "campaign" else []
         self.canvas.set_level_view(
             grid, events, self._attrs_map(),
-            resolver=self._resolver, bg_pixmap=self._get_world_bg_pixmap(world_idx), palette_idx=pal_idx,
+            resolver=self._resolver, bg_pixmap=bg_pm, palette_idx=pal_idx,
         )
 
     def _add_layer(self, kind: str, with_wp: bool) -> None:
@@ -401,6 +560,7 @@ class LevelEditorTab(QtWidgets.QWidget):
     def _on_view_options_changed(self, _: bool) -> None:
         self.canvas.show_background = self.chk_bg.isChecked()
         self.canvas.show_event_guides = self.chk_guides.isChecked()
+        self.canvas.show_event_entities = self.chk_events.isChecked()
         self.canvas.show_tile_ids = self.chk_ids.isChecked()
         self.canvas.update()
 

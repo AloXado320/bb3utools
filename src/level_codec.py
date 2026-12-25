@@ -18,6 +18,8 @@ FULL_CAMPAIGN_COUNT = 63      # 7 worlds x 9 stages (0..62, every 9th is boss)
 FULL_BONUS_COUNT = 17         # 63..79 (archive indices 65..81)
 FULL_TILESET_MAP_INDEX = 82
 FULL_SUBGRID_START = 83
+FULL_SUBGRID_END = 102        # 83..101 (moving_group OP22 sub-grids)
+FULL_DOOR_SUBGRID_START = 106 # 106+ (OP03 dynamic group sub-grids)
 FULL_EXTRA_MODE_INDICES: Dict[int, str] = {
     102: "Arcade / Extra Strips (16-bit)",
     103: "Versus Player Strips (16-bit)",
@@ -999,8 +1001,15 @@ class LevelArchiveModel:
             )
 
         self.moving_subgrids: Dict[int, Dict[str, Any]] = {}
+        self.door_subgrids: Dict[int, Dict[str, Any]] = {}
         self.extra_modes: Dict[int, Dict[str, Any]] = {}
         if self.is_full:
+            for idx in range(FULL_SUBGRID_START, min(FULL_SUBGRID_END, len(raw_entries))):
+                if raw_entries[idx] and len(raw_entries[idx]) >= 5:
+                    self.moving_subgrids[idx - FULL_SUBGRID_START] = decode_tileset_map_16(raw_entries[idx])
+            for idx in range(FULL_DOOR_SUBGRID_START, len(raw_entries)):
+                if raw_entries[idx] and len(raw_entries[idx]) >= 5:
+                    self.door_subgrids[idx - FULL_DOOR_SUBGRID_START] = decode_tileset_map_16(raw_entries[idx])
             for idx in FULL_EXTRA_MODE_INDICES:
                 if idx < len(raw_entries) and raw_entries[idx]:
                     self.extra_modes[idx] = decode_extra_mode_pool_16(raw_entries[idx], idx)
