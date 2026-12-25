@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from Qt import QtWidgets
 
-from src.level_codec import POWERUP_NAMES
+from src.level_codec import FULL_OPCODE_META, POWERUP_NAMES, decode_full_opcode_fields
 
 
 EVENT_TYPES: List[Tuple[str, str]] = [
@@ -68,6 +68,7 @@ class EventEditorDialog(QtWidgets.QDialog):
         self._is_new = is_new
         self._tile_px = max(1, int(tile_px))
         self._page_index: Dict[str, int] = {}
+        self._raw_op_original: Optional[Tuple[str, int]] = None
         self._event = (
             copy.deepcopy(event_data)
             if event_data is not None
@@ -182,6 +183,9 @@ class EventEditorDialog(QtWidgets.QDialog):
         # Raw tail
         p_rt = QtWidgets.QWidget()
         l_rt = QtWidgets.QVBoxLayout(p_rt)
+        self.rt_info = QtWidgets.QLabel("")
+        self.rt_info.setWordWrap(True)
+        l_rt.addWidget(self.rt_info)
         l_rt.addWidget(QtWidgets.QLabel("Raw Hex Payload:"))
         self.rt_hex = QtWidgets.QPlainTextEdit()
         self.rt_hex.setMaximumHeight(120)
@@ -207,8 +211,16 @@ class EventEditorDialog(QtWidgets.QDialog):
         self.item_preset.blockSignals(False)
 
     def _load_event(self, ev: Dict[str, Any]) -> None:
-        ev_type = str(ev.get("type", "raw_tail"))
+        orig_type = str(ev.get("type", "raw_tail"))
+        self._raw_op_original = None
+        ev_type = orig_type
         if ev_type not in self._page_index:
+            if orig_type == "script_op" or orig_type.startswith("full_op_") or "opcode" in ev:
+                try:
+                    op = int(ev.get("opcode", -1))
+                except (TypeError, ValueError):
+                    op = -1
+                self._raw_op_original = (orig_type, op)
             ev_type = "raw_tail"
         c_idx = self.type_combo.findData(ev_type)
         if c_idx >= 0:
@@ -248,8 +260,34 @@ class EventEditorDialog(QtWidgets.QDialog):
             self.m1_d1.setValue(int(d[1]))
         elif ev_type == "raw_tail":
             self.rt_hex.setPlainText(str(ev.get("hex", "")))
+            try:
+                data = bytes.fromhex(str(ev.get("hex", "")))
+            except ValueError:
+                data = b""
+            if self._raw_op_original is not None:
+                orig_type, op = self._raw_op_original
+                if op == 100 or orig_type == "script_op":
+                    fields = decode_full_opcode_fields(100, data)
+                    info = "[OP100] %s — script_id=%s @(%s,%s) words=%s" % (
+                        FULL_OPCODE_META[100][0],
+                        fields.get("script_id", 0),
+                        fields.get("x", 0),
+                        fields.get("y", 0),
+                        fields.get("count", 0),
+                    )
+                else:
+                    meta = FULL_OPCODE_META.get(op)
+                    name = meta[0] if meta is not None else "Unknown Full opcode"
+                    fields = decode_full_opcode_fields(op, data)
+                    kv = ", ".join("%s=%s" % (k, v) for k, v in fields.items())
+                    info = "[OP%d] %s — %s" % (op, name, kv)
+                self.rt_info.setText(info)
+            else:
+                self.rt_info.setText("Raw event bytes (hex).")
 
     def _on_type_changed(self, _: int) -> None:
+        self._raw_op_original = None
+        self.rt_info.setText("")
         self._load_event(default_event_for_type(str(self.type_combo.currentData()), tile_px=self._tile_px))
 
     def _build_event_dict(self) -> Dict[str, Any]:
@@ -278,7 +316,15 @@ class EventEditorDialog(QtWidgets.QDialog):
         else:
             hex_clean = "".join(self.rt_hex.toPlainText().split())
             bytes.fromhex(hex_clean)
-            out = {"type": "raw_tail", "hex": hex_clean.lower()}
+            if self._raw_op_original is not None and not self._is_new:
+                orig_type, op = self._raw_op_original
+                out = copy.deepcopy(self._event)
+                out["type"] = orig_type
+                if op >= 0:
+                    out["opcode"] = op
+                out["hex"] = hex_clean.lower()
+            else:
+                out = {"type": "raw_tail", "hex": hex_clean.lower()}
         return out
 
     def _on_accept(self) -> None:

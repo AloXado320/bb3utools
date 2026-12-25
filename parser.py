@@ -1,5 +1,6 @@
 import argparse
 import json
+import lzma
 import os
 import re
 import struct
@@ -25,8 +26,11 @@ KNOWN_ARCHIVES: Tuple[str, ...] = (
     "/9",
     "/10",
     "/11",
+    "/12",
     "/13",
     "/14",
+    "/15",
+    "/16",
     "/EN",
     "/FR",
     "/DE",
@@ -112,8 +116,16 @@ def _read_part_entries(
             payloads.append(b"")
             prefixes.append(0)
         else:
-            prefixes.append(part_raw[start])
-            payloads.append(part_raw[start + 1 : end])
+            pref = part_raw[start]
+            blob = part_raw[start + 1 : end]
+            if pref >= 127 and len(blob) >= 13:
+                try:
+                    blob = lzma.decompress(blob, format=lzma.FORMAT_ALONE)
+                    pref -= 127
+                except Exception:
+                    pass
+            prefixes.append(pref)
+            payloads.append(blob)
 
     return payloads, prefixes
 

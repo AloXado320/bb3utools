@@ -14,6 +14,208 @@ EXTRA_MODE_INDICES: Dict[int, str] = {
     41: "Versus Player Strips (6-row pool)",
 }
 
+FULL_CAMPAIGN_COUNT = 63      # 7 worlds x 9 stages (0..62, every 9th is boss)
+FULL_BONUS_COUNT = 17         # 63..79 (archive indices 65..81)
+FULL_TILESET_MAP_INDEX = 82
+FULL_SUBGRID_START = 83
+FULL_EXTRA_MODE_INDICES: Dict[int, str] = {
+    102: "Arcade / Extra Strips (16-bit)",
+    103: "Versus Player Strips (16-bit)",
+    104: "Versus Center Strips (16-bit)",
+    105: "Brick Rush Strips (16-bit)",
+}
+
+FULL_FIXED_OPCODE_SIZES: Dict[int, int] = {
+    1: 3,
+    3: 9,
+    14: 11, 15: 11, 16: 11,
+    20: 15, 21: 11, 22: 25,
+    32: 17, 33: 15,
+    34: 21, 35: 21, 36: 21,
+    39: 15, 40: 13, 41: 15,
+    45: 13, 46: 17, 47: 9,
+    48: 33,
+    49: 7, 50: 7, 51: 7, 52: 17, 53: 7, 54: 11,
+    80: 19, 81: 17, 82: 13, 83: 17, 84: 9, 85: 13,
+}
+
+# Documented Full (/16, GT-S8000) level event opcodes. Field offsets are relative
+# to the start of the event record; names/kinds were reconstructed from the
+# event parser in java/gts8000/i_gts8000.java (i.a(byte[], int) and handlers).
+# Each entry: (description, [(offset, kind, label), ...]).
+FULL_OPCODE_META: Dict[int, Tuple[str, List[Tuple[int, str, str]]]] = {
+    1: ("Control Marker", [(1, "u8", "a"), (2, "u8", "b")]),
+    3: ("Special Spawn / Trigger", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "p0"),
+    ]),
+    14: ("Overlay / Decal", [
+        (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "w"), (9, "u16", "h"),
+    ]),
+    15: ("Overlay / UI Sprite", [
+        (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "w"), (9, "u16", "h"),
+    ]),
+    16: ("Sprite Marker", [
+        (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "w"), (9, "u16", "h"),
+    ]),
+    20: ("Power-Up Drop", [
+        (1, "u8", "unk0"), (2, "s16", "x"), (4, "s16", "y"),
+        (6, "u8", "unk1"), (7, "u16", "item"), (9, "u16", "p0"),
+        (11, "u16", "p1"), (13, "u16", "p2"),
+    ]),
+    21: ("Star / Gift", [
+        (1, "u8", "unk0"), (2, "s16", "x"), (4, "s16", "y"),
+        (6, "u8", "unk1"), (7, "u16", "item"), (9, "u16", "p0"),
+    ]),
+    22: ("Moving Brick Group", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (6, "u8", "unk1"), (7, "u16", "mode"), (9, "u16", "p1"),
+        (11, "u16", "p2"), (13, "u16", "p3"), (15, "u16", "p4"),
+        (17, "u16", "p5"), (19, "s16", "p6"), (21, "s16", "p7"),
+        (23, "s16", "p8"),
+    ]),
+    32: ("Pool-2 Inline Params", [
+        (7, "u16", "p0"), (9, "u16", "p1"), (11, "u16", "p2"),
+        (13, "u16", "p3"), (15, "u16", "p4"),
+    ]),
+    33: ("Trigger Rectangle (AP)", [
+        (7, "u16", "x"), (9, "u16", "y"), (11, "u16", "w"), (13, "u16", "h"),
+    ]),
+    34: ("Platform / Entity (type 1)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (9, "u16", "p0"), (11, "u16", "p1"), (13, "u16", "p2"),
+        (15, "u16", "p3"), (17, "u16", "p4"), (19, "u16", "p5"),
+    ]),
+    35: ("Platform / Entity (type 0)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (9, "u16", "p0"), (11, "u16", "p1"), (13, "u16", "p2"),
+        (15, "u16", "p3"), (17, "u16", "p4"), (19, "u16", "p5"),
+    ]),
+    36: ("Camera / Arena Bounds", [
+        (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "p0"),
+        (9, "u16", "p1"), (11, "u16", "p2"), (13, "u16", "p3"),
+        (15, "u16", "p4"), (17, "u16", "p5"), (19, "u16", "p6"),
+    ]),
+    39: ("Zone / Trigger Region", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "w"), (9, "u16", "h"), (11, "u16", "p0"), (13, "u16", "p1"),
+    ]),
+    40: ("Spawn Entity", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "w"), (9, "u16", "h"), (11, "u16", "type"),
+    ]),
+    41: ("Path Node / Waypoint", [
+        (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "p0"),
+        (9, "u16", "p1"), (11, "u16", "p2"), (13, "u16", "p3"),
+    ]),
+    45: ("Spawn Kinematic Object", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "p0"), (9, "u16", "flag1"), (11, "u16", "flag2"),
+    ]),
+    46: ("Spawn Effect / Decoration", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "p0"), (9, "u16", "type"), (11, "u16", "p1"),
+        (13, "u16", "p2"), (15, "u16", "p3"),
+    ]),
+    47: ("Spawn Kinematic Object (type 3)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "flag"),
+    ]),
+    48: ("Spawn Kinematic Object (group)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "p0"), (9, "u16", "p1"), (11, "u16", "p2"),
+        (13, "s16", "p3"), (15, "u16", "p4"), (17, "u16", "p5"),
+        (19, "u16", "p6"), (21, "u16", "p7"), (23, "u16", "p8"),
+        (25, "u16", "p9"), (27, "u16", "p10"), (29, "u16", "p11"),
+        (31, "u16", "p12"),
+    ]),
+    49: ("Point / Checkpoint 49", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+    ]),
+    50: ("Point / Target 50", [(2, "u16", "x"), (4, "u16", "y")]),
+    51: ("Point / Target 51", [(2, "u16", "x"), (4, "u16", "y")]),
+    52: ("Area Effect / Spawn (op52)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "w"), (9, "u16", "h"), (11, "u16", "p0"),
+        (13, "u16", "p1"), (15, "u16", "p2"),
+    ]),
+    53: ("Path Point (op53)", [(2, "u16", "x"), (4, "u16", "y")]),
+    54: ("Region Activate / Spawn (op54)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "w"), (9, "u16", "h"),
+    ]),
+    80: ("Spawn Entity (op80)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "p0"), (9, "u16", "p1"), (11, "u16", "p2"),
+        (13, "u16", "p3"), (15, "u16", "p4"), (17, "u16", "p5"),
+    ]),
+    81: ("Kinematic / Platform (op81)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "w"), (9, "u16", "h"), (11, "u16", "p0"),
+        (13, "u16", "p1"), (15, "u16", "p2"),
+    ]),
+    82: ("Special Spawn (op82)", [
+        (1, "u8", "id"), (7, "u16", "p0"), (9, "u16", "p1"), (11, "u16", "p2"),
+    ]),
+    83: ("Region Spawn (op83)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "w"), (9, "u16", "h"), (11, "u16", "p0"),
+        (13, "u16", "p1"), (15, "u16", "p2"),
+    ]),
+    84: ("Switch / Special (op84)", [(1, "u8", "id"), (7, "u16", "p0")]),
+    85: ("Spawn (op85)", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
+        (7, "u16", "p0"), (9, "u16", "p1"), (11, "u16", "p2"),
+    ]),
+    100: ("Script Trigger", [
+        (1, "u8", "script_id"), (2, "u16", "x"), (4, "u16", "y"),
+        (6, "u8", "count"),
+    ]),
+}
+
+# Inner bytecode verbs used inside opcode 100 scripts (a_gts8000.java).
+FULL_SCRIPT_VERBS: Dict[int, str] = {
+    105: "Toggle object 105",
+    106: "Toggle object 106",
+    107: "Spawn/update floating object 107",
+    108: "Toggle object 108",
+    109: "Wait for object(s)",
+    110: "Stop matching kinematic object",
+    111: "Wait counter",
+    112: "Toggle object 112",
+    113: "Destroy objects by id",
+    114: "Toggle object 114",
+    115: "Set object 115 param",
+    116: "Set kinematic param",
+    117: "Set kinematic target",
+    118: "Set control object (assign)",
+    119: "Set control state",
+    120: "Set control object (release)",
+    121: "Set object 121 param",
+    122: "Set kinematic value",
+    123: "Enable/disable object",
+    124: "Kill object",
+    125: "Hide/remove object",
+}
+
+
+def decode_full_opcode_fields(opcode: int, data: bytes) -> Dict[str, Any]:
+    """Decode a Full (/16, GT-S8000) event record into named uint8/uint16 fields."""
+    meta = FULL_OPCODE_META.get(int(opcode))
+    out: Dict[str, Any] = {}
+    if meta is None:
+        return out
+    for off, kind, label in meta[1]:
+        if kind == "u8":
+            if off < len(data):
+                out[label] = data[off]
+        elif kind == "s16":
+            if off + 2 <= len(data):
+                out[label] = struct.unpack_from("<h", data, off)[0]
+        else:
+            if off + 2 <= len(data):
+                out[label] = struct.unpack_from("<H", data, off)[0]
+    return out
+
+
 POWERUP_NAMES: Dict[int, str] = {
     1: "Extra Life",
     2: "Speed Up",
@@ -512,8 +714,239 @@ def encode_extra_mode_pool(pool: Dict[str, Any]) -> bytes:
     return bytes(out)
 
 
+def decode_grid_16(raw: bytes, width: int, height: int) -> List[List[int]]:
+    """Decode BB3U Full 16-bit LE grid: 0xFFFF -> 0, otherwise (val + 1) & 0xFFFF."""
+    grid: List[List[int]] = []
+    pos = 0
+    for _ in range(height):
+        row: List[int] = []
+        for _ in range(width):
+            v = struct.unpack_from("<H", raw, pos)[0]
+            pos += 2
+            row.append(0 if v == 0xFFFF else ((v + 1) & 0xFFFF))
+        grid.append(row)
+    return grid
+
+
+def encode_grid_16(grid: Sequence[Sequence[int]], width: int, height: int) -> bytes:
+    """Encode tile grid back to BB3U Full 16-bit LE raw bytes."""
+    out = bytearray(width * height * 2)
+    pos = 0
+    for r in range(height):
+        row = grid[r]
+        for c in range(width):
+            v = int(row[c]) & 0xFFFF
+            struct.pack_into("<H", out, pos, 0xFFFF if v == 0 else ((v - 1) & 0xFFFF))
+            pos += 2
+    return bytes(out)
+
+
+def _decode_full_events(raw: bytes, tile_px: int = 20) -> List[Dict[str, Any]]:
+    """Decode BB3U Full (/16) event stream including scripting opcodes >= 100."""
+    events: List[Dict[str, Any]] = []
+    pos = 0
+    n = len(raw)
+
+    while pos < n:
+        op = raw[pos]
+        if op >= 100:
+            if pos + 7 > n:
+                events.append({"type": "raw_tail", "hex": raw[pos:].hex()})
+                break
+            cnt = raw[pos + 6]
+            size = 7 + (cnt * 2)
+            if pos + size > n:
+                events.append({"type": "raw_tail", "hex": raw[pos:].hex()})
+                break
+            events.append({
+                "type": "script_op",
+                "opcode": op,
+                "script_id": raw[pos + 1],
+                "x": struct.unpack_from("<H", raw, pos + 2)[0],
+                "y": struct.unpack_from("<H", raw, pos + 4)[0],
+                "count": cnt,
+                "hex": raw[pos : pos + size].hex(),
+            })
+            pos += size
+            continue
+
+        if op in (20, 21):
+            size = 15 if op == 20 else 11
+            if pos + 9 > n:
+                events.append({"type": "raw_tail", "hex": raw[pos:].hex()})
+                break
+            unk0 = raw[pos + 1]
+            raw_x, raw_y = struct.unpack_from("<hh", raw, pos + 2)
+            unk1 = raw[pos + 6]
+            raw_item = struct.unpack_from("<H", raw, pos + 7)[0]
+            tail = list(raw[pos + 9 : min(n, pos + size)])
+            is_star = (op == 21)
+            item_id = raw_item + 1 + (50 if is_star else 0)
+            events.append({
+                "type": "star" if is_star else "powerup",
+                "opcode": op,
+                "unk0": unk0,
+                "raw_x": raw_x,
+                "raw_y": raw_y,
+                "x": int(raw_x / tile_px),
+                "y": int(raw_y / tile_px),
+                "unk1": unk1,
+                "item_id": item_id,
+                "tail6": tail,
+            })
+            pos += 9 + len(tail)
+            continue
+
+        size = FULL_FIXED_OPCODE_SIZES.get(op)
+        if size is None or pos + size > n:
+            events.append({"type": "raw_tail", "hex": raw[pos:].hex()})
+            break
+
+        chunk = raw[pos : pos + size]
+        ev_dict: Dict[str, Any] = {"type": "full_op_%d" % op, "opcode": op, "hex": chunk.hex()}
+        if size >= 6 and op not in (1, 32, 33):
+            ex, ey = struct.unpack_from("<hh", chunk, 2)
+            ev_dict["x"] = ex
+            ev_dict["y"] = ey
+        events.append(ev_dict)
+        pos += size
+
+    return events
+
+
+def _encode_full_events(events: Sequence[Dict[str, Any]], tile_px: int = 20) -> bytes:
+    out = bytearray()
+    for ev in events:
+        etype = ev.get("type", "")
+        if etype in ("powerup", "star"):
+            is_star = (etype == "star")
+            op = 21 if is_star else 20
+            raw_x = int(ev.get("raw_x", int(ev.get("x", 0)) * tile_px))
+            raw_y = int(ev.get("raw_y", int(ev.get("y", 0)) * tile_px))
+            raw_item = max(0, int(ev.get("item_id", 51 if is_star else 1)) - 1 - (50 if is_star else 0))
+            tail = list(ev.get("tail6", [0, 0] if is_star else [0, 0, 0, 0, 0, 0]))
+            out.append(op)
+            out.append(int(ev.get("unk0", 0)) & 0xFF)
+            out.extend(struct.pack("<hh", raw_x, raw_y))
+            out.append(int(ev.get("unk1", 0)) & 0xFF)
+            out.extend(struct.pack("<H", raw_item & 0xFFFF))
+            out.extend(int(b) & 0xFF for b in tail)
+        elif "hex" in ev and ev["hex"]:
+            out.extend(bytes.fromhex(ev["hex"]))
+    return bytes(out)
+
+
+def decode_full_level(raw: bytes, level_index: int, archive_index: int, tile_px: int = 20) -> Dict[str, Any]:
+    """Decode a BB3U Full (/16[2..81]) 16-bit level with embedded background tilemap layers."""
+    width = raw[0]
+    height = raw[1]
+    b2, b3, num_bg = raw[2], raw[3], raw[4]
+    pos = 5
+    grid_bytes = width * height * 2
+    base_grid = decode_grid_16(raw[pos : pos + grid_bytes], width, height)
+    pos += grid_bytes
+
+    bg_layers: List[Dict[str, Any]] = []
+    for _ in range(num_bg):
+        bw, bh = raw[pos], raw[pos + 1]
+        pos += 2
+        bdata = list(raw[pos : pos + (bw * bh)])
+        pos += bw * bh
+        bg_layers.append({"width": bw, "height": bh, "tiles": bdata})
+
+    events = _decode_full_events(raw[pos:], tile_px=tile_px) if pos < len(raw) else []
+
+    is_bonus = level_index >= FULL_CAMPAIGN_COUNT
+    if is_bonus:
+        world, stage, is_boss = 0, (level_index - FULL_CAMPAIGN_COUNT) + 1, False
+    else:
+        world = (level_index // 9) + 1
+        stage = (level_index % 9) + 1
+        is_boss = (stage == 9)
+
+    return {
+        "format": "full",
+        "level_index": level_index,
+        "archive_index": archive_index,
+        "world": world,
+        "stage": stage,
+        "is_boss": is_boss,
+        "is_bonus": is_bonus,
+        "width": width,
+        "height": height,
+        "header_extra": [b2, b3],
+        "base_grid": base_grid,
+        "bg_layers": bg_layers,
+        "waves": [],
+        "moving_layers": [],
+        "events": events,
+    }
+
+
+def encode_full_level(lvl: Dict[str, Any], tile_px: int = 20) -> bytes:
+    w, h = int(lvl["width"]), int(lvl["height"])
+    extra = (list(lvl.get("header_extra", [0, 0])) + [0, 0])[:2]
+    bg_layers = lvl.get("bg_layers", [])
+    out = bytearray([w & 0xFF, h & 0xFF, int(extra[0]) & 0xFF, int(extra[1]) & 0xFF, len(bg_layers) & 0xFF])
+    out.extend(encode_grid_16(lvl["base_grid"], w, h))
+    for bg in bg_layers:
+        out.append(int(bg["width"]) & 0xFF)
+        out.append(int(bg["height"]) & 0xFF)
+        out.extend(int(t) & 0xFF for t in bg["tiles"])
+    out.extend(_encode_full_events(lvl.get("events", []), tile_px=tile_px))
+    return bytes(out)
+
+
+def decode_tileset_map_16(raw: bytes) -> Dict[str, Any]:
+    """Decode /16[82] tileset layout map (5-byte header + 16-bit w*h grid)."""
+    if len(raw) < 5:
+        return {"width": 0, "height": 0, "header_extra": [0, 0, 0], "grid": [], "tail_hex": ""}
+    w, h = raw[0], raw[1]
+    extra = [raw[2], raw[3], raw[4]]
+    end = 5 + (w * h * 2)
+    return {
+        "width": w,
+        "height": h,
+        "header_extra": extra,
+        "grid": decode_grid_16(raw[5:end], w, h),
+        "tail_hex": raw[end:].hex(),
+    }
+
+
+def encode_tileset_map_16(tmap: Dict[str, Any]) -> bytes:
+    w, h = int(tmap["width"]), int(tmap["height"])
+    extra = (list(tmap.get("header_extra", [0, 0, 0])) + [0, 0, 0])[:3]
+    out = bytearray([w & 0xFF, h & 0xFF, int(extra[0]) & 0xFF, int(extra[1]) & 0xFF, int(extra[2]) & 0xFF])
+    out.extend(encode_grid_16(tmap["grid"], w, h))
+    if tmap.get("tail_hex"):
+        out.extend(bytes.fromhex(tmap["tail_hex"]))
+    return bytes(out)
+
+
+def decode_extra_mode_pool_16(raw: bytes, entry_index: int) -> Dict[str, Any]:
+    """Decode /16[102..105] 16-bit arcade/versus/rush strip pools."""
+    if len(raw) < 5:
+        return {"entry_index": entry_index, "width": 0, "height": 0, "header_extra": [0, 0, 0], "grid": []}
+    w, h = raw[0], raw[1]
+    extra = [raw[2], raw[3], raw[4]]
+    end = 5 + (w * h * 2)
+    return {
+        "entry_index": entry_index,
+        "name": FULL_EXTRA_MODE_INDICES.get(entry_index, "Extra Pool #%d" % entry_index),
+        "width": w,
+        "height": h,
+        "header_extra": extra,
+        "grid": decode_grid_16(raw[5:end], w, h),
+        "tail_hex": raw[end:].hex(),
+    }
+
+
+def encode_extra_mode_pool_16(pool: Dict[str, Any]) -> bytes:
+    return encode_tileset_map_16(pool)
+
+
 class LevelArchiveModel:
-    """In-memory model for BB3U /14 archive (attributes, rules, 36 levels, tileset map, extra pools)."""
+    """In-memory model for BB3U Lite (/14) and Full (/16) level archives."""
 
     def __init__(
         self,
@@ -523,11 +956,12 @@ class LevelArchiveModel:
         prefixes: Optional[List[int]] = None,
     ) -> None:
         self.raw_entries: List[bytes] = list(raw_entries)
-        self.tile_px: int = tile_px
+        self.is_full: bool = len(raw_entries) >= 83
+        self.tile_px: int = 20 if (self.is_full and tile_px == 10) else tile_px
         self.part_starts: List[int] = list(part_starts) if part_starts else [0]
         self.prefixes: List[int] = list(prefixes) if prefixes else [0] * len(raw_entries)
-        self.tileset_index: int = TILESET_MAP_INDEX
-        self.subgrid_start: int = len(raw_entries)
+        self.tileset_index: int = FULL_TILESET_MAP_INDEX if self.is_full else TILESET_MAP_INDEX
+        self.subgrid_start: int = FULL_SUBGRID_START if self.is_full else len(raw_entries)
 
         self.brick_attributes: List[Dict[str, int]] = (
             decode_brick_attributes(raw_entries[0]) if len(raw_entries) > 0 and raw_entries[0] else []
@@ -537,25 +971,43 @@ class LevelArchiveModel:
         )
 
         self.levels: List[Dict[str, Any]] = []
-        end_idx = min(CAMPAIGN_END_INDEX, len(raw_entries))
+        if self.is_full:
+            end_idx = min(CAMPAIGN_START_INDEX + FULL_CAMPAIGN_COUNT + FULL_BONUS_COUNT, len(raw_entries))
+        else:
+            end_idx = min(CAMPAIGN_END_INDEX, len(raw_entries))
         for arch_idx in range(CAMPAIGN_START_INDEX, end_idx):
             blob = raw_entries[arch_idx]
             if not blob:
                 continue
             lvl_idx = arch_idx - CAMPAIGN_START_INDEX
-            self.levels.append(decode_campaign_level(blob, lvl_idx, arch_idx, tile_px=tile_px))
+            if self.is_full:
+                self.levels.append(decode_full_level(blob, lvl_idx, arch_idx, tile_px=self.tile_px))
+            else:
+                self.levels.append(decode_campaign_level(blob, lvl_idx, arch_idx, tile_px=self.tile_px))
 
-        self.tileset_map: Optional[Dict[str, Any]] = (
-            decode_tileset_map(raw_entries[TILESET_MAP_INDEX])
-            if len(raw_entries) > TILESET_MAP_INDEX and raw_entries[TILESET_MAP_INDEX]
-            else None
-        )
+        if self.is_full:
+            self.tileset_map = (
+                decode_tileset_map_16(raw_entries[FULL_TILESET_MAP_INDEX])
+                if len(raw_entries) > FULL_TILESET_MAP_INDEX and raw_entries[FULL_TILESET_MAP_INDEX]
+                else None
+            )
+        else:
+            self.tileset_map = (
+                decode_tileset_map(raw_entries[TILESET_MAP_INDEX])
+                if len(raw_entries) > TILESET_MAP_INDEX and raw_entries[TILESET_MAP_INDEX]
+                else None
+            )
 
         self.moving_subgrids: Dict[int, Dict[str, Any]] = {}
         self.extra_modes: Dict[int, Dict[str, Any]] = {}
-        for idx in EXTRA_MODE_INDICES:
-            if idx < len(raw_entries) and raw_entries[idx]:
-                self.extra_modes[idx] = decode_extra_mode_pool(raw_entries[idx], idx)
+        if self.is_full:
+            for idx in FULL_EXTRA_MODE_INDICES:
+                if idx < len(raw_entries) and raw_entries[idx]:
+                    self.extra_modes[idx] = decode_extra_mode_pool_16(raw_entries[idx], idx)
+        else:
+            for idx in EXTRA_MODE_INDICES:
+                if idx < len(raw_entries) and raw_entries[idx]:
+                    self.extra_modes[idx] = decode_extra_mode_pool(raw_entries[idx], idx)
 
     def to_entry_payloads(self) -> List[bytes]:
         entries = list(self.raw_entries)
@@ -566,12 +1018,22 @@ class LevelArchiveModel:
         for lvl in self.levels:
             a_idx = int(lvl["archive_index"])
             if 0 <= a_idx < len(entries):
-                entries[a_idx] = encode_campaign_level(lvl, tile_px=self.tile_px)
-        if self.tileset_map is not None and TILESET_MAP_INDEX < len(entries):
-            entries[TILESET_MAP_INDEX] = encode_tileset_map(self.tileset_map)
+                if self.is_full:
+                    entries[a_idx] = encode_full_level(lvl, tile_px=self.tile_px)
+                else:
+                    entries[a_idx] = encode_campaign_level(lvl, tile_px=self.tile_px)
+        ts_idx = self.tileset_index
+        if self.tileset_map is not None and ts_idx < len(entries):
+            if self.is_full:
+                entries[ts_idx] = encode_tileset_map_16(self.tileset_map)
+            else:
+                entries[ts_idx] = encode_tileset_map(self.tileset_map)
         for idx, pool in self.extra_modes.items():
             if 0 <= idx < len(entries):
-                entries[idx] = encode_extra_mode_pool(pool)
+                if self.is_full:
+                    entries[idx] = encode_extra_mode_pool_16(pool)
+                else:
+                    entries[idx] = encode_extra_mode_pool(pool)
         return entries
 
 

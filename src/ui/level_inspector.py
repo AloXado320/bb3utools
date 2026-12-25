@@ -2,7 +2,54 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from Qt import QtCore, QtWidgets
 
-from src.level_codec import POWERUP_NAMES
+from src.level_codec import FULL_OPCODE_META, POWERUP_NAMES, decode_full_opcode_fields
+
+
+def _format_full_event(ev: Dict[str, Any], ev_type: str) -> str:
+    if ev_type == "script_op":
+        hex_str = str(ev.get("hex", ""))
+        try:
+            data = bytes.fromhex(hex_str)
+        except ValueError:
+            data = b""
+        op = int(ev.get("opcode", 100))
+        fields = decode_full_opcode_fields(op, data)
+        script_id = int(ev.get("script_id", fields.get("script_id", data[1] if len(data) > 1 else 0)))
+        x = int(ev.get("x", fields.get("x", 0)))
+        y = int(ev.get("y", fields.get("y", 0)))
+        count = int(ev.get("count", fields.get("count", 0)))
+        return "[OP100] Script #%d @(%d,%d) words=%d" % (script_id, x, y, count)
+
+    op = int(ev.get("opcode", -1))
+    if op < 0 and ev_type.startswith("full_op_"):
+        try:
+            op = int(ev_type.split("_")[-1])
+        except ValueError:
+            op = -1
+    meta = FULL_OPCODE_META.get(op)
+    name = meta[0] if meta is not None else "Unknown Opcode %d" % op
+    try:
+        data = bytes.fromhex(str(ev.get("hex", "")))
+    except ValueError:
+        data = b""
+    fields = decode_full_opcode_fields(op, data)
+
+    parts = ["[OP%s] %s" % (("%02d" % op) if op >= 0 else "??", name)]
+    if "id" in fields:
+        parts.append("#%d" % int(fields["id"]))
+    if "x" in fields and "y" in fields:
+        parts.append("@(%d,%d)" % (int(fields["x"]), int(fields["y"])))
+    if "w" in fields and "h" in fields:
+        parts.append("%dx%d" % (int(fields["w"]), int(fields["h"])))
+    shown = 0
+    for key, val in fields.items():
+        if key in ("id", "x", "y", "w", "h"):
+            continue
+        if shown >= 2:
+            break
+        parts.append("%s=%s" % (key, val))
+        shown += 1
+    return " ".join(parts)
 
 
 def format_event_summary(ev: Dict[str, Any]) -> str:
@@ -27,6 +74,8 @@ def format_event_summary(ev: Dict[str, Any]) -> str:
         return "[SPECIAL_31] @(%d,%d)" % (ev.get("x", 0), ev.get("y", 0))
     if ev_type == "raw_tail":
         return "[RAW_TAIL] %d bytes" % (len(str(ev.get("hex", ""))) // 2)
+    if ev_type == "script_op" or ev_type.startswith("full_op_") or "opcode" in ev:
+        return _format_full_event(ev, ev_type)
     return "[%s]" % ev_type
 
 

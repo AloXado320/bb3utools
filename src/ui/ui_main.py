@@ -169,18 +169,27 @@ class MainWindow(QtWidgets.QMainWindow):
     def _mark_dirty(self) -> None:
         self.dirty = True
 
+    def _level_archive_key(self) -> Optional[str]:
+        return self._find_archive_key("16") or self._find_archive_key("14")
+
+    def _sprite_archive_key(self) -> str:
+        is_full = bool(self.level_model and getattr(self.level_model, "is_full", False))
+        return "9" if is_full else "11"
+
     def _rebuild_tileset_resolver(self) -> None:
         self.tileset_resolver = None
         if self.level_model is None:
             return
-        arc11 = self._find_archive_entries("11")
-        if arc11:
+        is_full = getattr(self.level_model, "is_full", False)
+        sp_arc = self._find_archive_entries("9" if is_full else "11")
+        if sp_arc:
             self.tileset_resolver = BrickTilesetResolver(
-                arc11_entries=arc11,
+                arc11_entries=sp_arc,
                 brick_attributes=self.level_model.brick_attributes,
                 brick_properties=self.level_model.brick_properties,
                 tileset_map=self.level_model.tileset_map,
                 tile_px=self.level_model.tile_px,
+                profile="full" if is_full else "lite",
             )
 
     def _find_archive_key(self, logical: str) -> Optional[str]:
@@ -198,13 +207,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.dirty = True
         self._rebuild_tileset_resolver()
         self.level_tab.load_data(self.archive_tab.archive_buffers, self.level_model, self.tileset_resolver)
-        self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries("11"))
+        self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
 
     def _on_tileset_modified(self) -> None:
         self.dirty = True
         self._rebuild_tileset_resolver()
         self.level_tab.load_data(self.archive_tab.archive_buffers, self.level_model, self.tileset_resolver)
-        self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries("11"))
+        self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
         self.rules_tab.load_model(self.level_model)
         self.sprite_tab.load_archives(self.archive_tab.archive_buffers)
 
@@ -218,10 +227,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.archive_tab.current_archive_name() == archive_name:
             self.archive_tab._populate_table(archive_name)
         low = archive_name.lstrip("/").lower()
-        if low == "11":
+        sp_key = self._sprite_archive_key()
+        if low == sp_key:
             self._rebuild_tileset_resolver()
             self.level_tab.load_data(self.archive_tab.archive_buffers, self.level_model, self.tileset_resolver)
-            self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries("11"))
+            self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(sp_key))
         elif low == "2":
             self.string_tab.load_font_archives(self.archive_tab.archive_buffers)
 
@@ -235,21 +245,26 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_archive_entry_replaced(self, archive_name: str, _: int) -> None:
         low = archive_name.lstrip("/").lower()
         buffers = self.archive_tab.archive_buffers
-        if low == "14":
+        lvl_key = self._level_archive_key()
+        if lvl_key is not None and low == lvl_key.lstrip("/").lower():
+            is_full = low == "16"
             meta = self.archive_meta.get(archive_name, {})
             self.level_model = decode_levels_entries(
                 buffers[archive_name],
+                tile_px=20 if is_full else 10,
                 part_starts=meta.get("part_starts"),
                 prefixes=meta.get("prefixes"),
             )
             self._rebuild_tileset_resolver()
             self.rules_tab.load_model(self.level_model)
             self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver)
-        elif low in ("2", "4", "10", "11", "13"):
+            self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
+        elif low in ("2", "4", "8", "9", "10", "11", "12", "13", "15"):
             self.sprite_tab.load_archives(buffers)
-            if low == "11":
+            if low == self._sprite_archive_key():
                 self._rebuild_tileset_resolver()
                 self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver)
+                self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
             elif low == "2":
                 self.string_tab.load_font_archives(buffers)
         elif low in ("5", "6", "7", "8"):
@@ -287,12 +302,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self.string_tab.load_font_archives(buffers)
             self.string_tab.load_model(discover_string_banks(buffers))
 
-            arc14_key = self._find_archive_key("14")
-            if arc14_key is not None:
-                stage = "Decoding levels archive /14"
-                meta = self.archive_meta[arc14_key]
+            lvl_key = self._level_archive_key()
+            if lvl_key is not None:
+                is_full = lvl_key.lstrip("/").lower() == "16"
+                stage = "Decoding levels archive /%s" % lvl_key.lstrip("/")
+                meta = self.archive_meta[lvl_key]
                 self.level_model = decode_levels_entries(
-                    buffers[arc14_key],
+                    buffers[lvl_key],
+                    tile_px=20 if is_full else 10,
                     part_starts=meta["part_starts"],
                     prefixes=meta["prefixes"],
                 )
@@ -302,7 +319,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.tileset_resolver = None
 
             self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver)
-            self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries("11"))
+            self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
             self.rules_tab.load_model(self.level_model)
             self.dirty = False
             self.setWindowTitle("bb3utools - %s" % os.path.basename(path))
@@ -334,9 +351,9 @@ class MainWindow(QtWidgets.QMainWindow):
                         self.archive_tab.archive_buffers[bank.archive_name][bank.entry_index] = encode_string_bank(bank)
 
             # Flush edited /14 model back into archive_buffers
-            arc14_key = self._find_archive_key("14")
-            if self.level_model is not None and arc14_key is not None:
-                self.archive_tab.archive_buffers[arc14_key] = self.level_model.to_entry_payloads()
+            lvl_key = self._level_archive_key()
+            if self.level_model is not None and lvl_key is not None:
+                self.archive_tab.archive_buffers[lvl_key] = self.level_model.to_entry_payloads()
 
             # Write all multipart archives back into JAR session
             for arch_name, payloads in self.archive_tab.archive_buffers.items():

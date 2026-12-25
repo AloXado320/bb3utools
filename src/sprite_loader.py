@@ -60,6 +60,14 @@ def _565_to_argb(val: int) -> int:
     return 0xFF000000 | (r << 16) | (g << 8) | b
 
 
+def _1555_to_argb(val: int) -> int:
+    a = 0xFF if (val & 0x8000) else 0x00
+    r = ((val >> 10) & 0x1F) << 3
+    g = ((val >> 5) & 0x1F) << 3
+    b = (val & 0x1F) << 3
+    return (a << 24) | (r << 16) | (g << 8) | b
+
+
 def is_valid_bsprite(raw: bytes) -> bool:
     """Heuristic check for a BB3U BSprite binary (f_ne600.java)."""
     if len(raw) < 16 or raw.startswith(b"\x89PNG"):
@@ -93,6 +101,7 @@ class BSprite:
         self.mod_h: List[int] = []
         self.mod_color: List[int] = []
         self.mod_extra: List[int] = []
+        self.mod_extra_bytes: List[bytes] = []
 
         # Frame-modules
         self.fmod_id: List[int] = []
@@ -139,10 +148,10 @@ class BSprite:
         return 2 if (self.flags & 0x400) != 0 else 1
 
     def _fmod_offset_limits(self) -> Tuple[int, int]:
-        return (-32768, 32767) if (self.flags & 0x400) != 0 else (0, 255)
+        return (-32768, 32767) if (self.flags & 0x400) != 0 else (-128, 127)
 
     def _aframe_offset_limits(self) -> Tuple[int, int]:
-        return (-32768, 32767)
+        return (-32768, 32767) if (self.flags & 0x40000) != 0 else (-128, 127)
 
     def _parse(self, data: bytes) -> None:
         pos = 0
@@ -153,19 +162,56 @@ class BSprite:
         self.num_modules = struct.unpack_from("<H", data, pos)[0]
         pos += 2
 
+        has_mod_xy = (self.flags & 0x20) != 0
+        has_mod_wh16 = (self.flags & 0x10) != 0
+        has_mod_flag4 = (self.flags & 0x04) != 0
+
         # 1. Modules
         for _ in range(self.num_modules):
             mtype = data[pos]
             pos += 1
-            mx = my = mcol = mext = 0
+            mx = my = mw = mh = mcol = mext = 0
+            extra_raw = b""
+            has_wh = True
             if mtype == 0:
-                mx, my = struct.unpack_from("<hh", data, pos)
-                pos += 4
-            elif mtype == 254:
+                if has_mod_flag4:
+                    mext = data[pos]
+                    pos += 1
+                if has_mod_xy:
+                    mx, my = struct.unpack_from("<hh", data, pos)
+                    pos += 4
+            elif mtype in (255, 254, 248):
                 mcol = struct.unpack_from("<I", data, pos)[0]
                 pos += 4
-            mw, mh = struct.unpack_from("<hh", data, pos)
-            pos += 4
+            elif mtype == 253:
+                pass
+            elif mtype in (252, 251):
+                mcol = struct.unpack_from("<I", data, pos)[0]
+                pos += 4
+            elif mtype in (250, 249):
+                mcol = struct.unpack_from("<I", data, pos)[0]
+                pos += 4
+                has_wh = False
+                extra_raw = data[pos : pos + 8]
+                pos += 8
+            elif mtype == 247:
+                mcol = struct.unpack_from("<I", data, pos)[0]
+                pos += 4
+                extra_raw = data[pos : pos + 5]
+                pos += 5
+
+            if has_wh:
+                if has_mod_wh16:
+                    mw, mh = struct.unpack_from("<hh", data, pos)
+                    pos += 4
+                else:
+                    mw = data[pos]
+                    mh = data[pos + 1]
+                    pos += 2
+
+            if mtype in (252, 251):
+                extra_raw = data[pos : pos + 4]
+                pos += 4
 
             self.mod_type.append(mtype)
             self.mod_x.append(mx)
@@ -174,6 +220,7 @@ class BSprite:
             self.mod_h.append(mh)
             self.mod_color.append(mcol)
             self.mod_extra.append(mext)
+            self.mod_extra_bytes.append(extra_raw)
 
         # 2. Frame-modules
         num_fmods = struct.unpack_from("<H", data, pos)[0]
@@ -186,8 +233,7 @@ class BSprite:
                 ox, oy = struct.unpack_from("<hh", data, pos)
                 pos += 4
             else:
-                ox = data[pos]
-                oy = data[pos + 1]
+                ox, oy = struct.unpack_from("<bb", data, pos)
                 pos += 2
             fl = data[pos]
             pos += 1
@@ -225,12 +271,19 @@ class BSprite:
         # 5. Anim-frames
         num_aframes = struct.unpack_from("<H", data, pos)[0]
         pos += 2
+        af_wide = (self.flags & 0x40000) != 0
         for _ in range(num_aframes):
             af_id = data[pos]
             af_dur = data[pos + 1]
-            ox, oy = struct.unpack_from("<hh", data, pos + 2)
-            af_fl = data[pos + 6]
-            pos += 7
+            pos += 2
+            if af_wide:
+                ox, oy = struct.unpack_from("<hh", data, pos)
+                pos += 4
+            else:
+                ox, oy = struct.unpack_from("<bb", data, pos)
+                pos += 2
+            af_fl = data[pos]
+            pos += 1
             self.aframe_id.append(af_id)
             self.aframe_dur.append(af_dur)
             self.aframe_ox.append(ox)
@@ -251,7 +304,7 @@ class BSprite:
             return
 
         # 7. Palettes
-        self.pal_format = struct.unpack_from("<H", data, pos)[0]
+        self.pal_format = struct.unpack_from("<h", data, pos)[0]
         pos += 2
         self.num_palettes = data[pos]
         self.num_colors = data[pos + 1] or 256
@@ -260,20 +313,31 @@ class BSprite:
         for _ in range(self.num_palettes):
             pal: List[int] = []
             for _ in range(self.num_colors):
-                raw_c = struct.unpack_from("<H", data, pos)[0]
-                pos += 2
-                if self.pal_format == 17476:
-                    pal.append(_4444_to_argb(raw_c))
-                elif self.pal_format == 25861:
-                    pal.append(_565_to_argb(raw_c))
+                if self.pal_format == -30584:  # 0x8888 ARGB8888
+                    pal.append(struct.unpack_from("<I", data, pos)[0])
+                    pos += 4
+                elif self.pal_format == -30712:  # 0x8808 RGB888
+                    r, g, b = data[pos], data[pos + 1], data[pos + 2]
+                    pos += 3
+                    rgb = r | (g << 8) | (b << 16)
+                    pal.append(0x00000000 if rgb == 0xFF00FF else (0xFF000000 | rgb))
                 else:
-                    pal.append(0xFF000000)
+                    raw_c = struct.unpack_from("<H", data, pos)[0]
+                    pos += 2
+                    if self.pal_format == 17476:
+                        pal.append(_4444_to_argb(raw_c))
+                    elif self.pal_format == 25861:
+                        pal.append(_565_to_argb(raw_c))
+                    elif self.pal_format == 21781:
+                        pal.append(_1555_to_argb(raw_c))
+                    else:
+                        pal.append(0xFF000000)
             self.palettes.append(pal)
 
         # 8. Pixel data
-        self.data_format = struct.unpack_from("<H", data, pos)[0]
+        self.data_format = struct.unpack_from("<h", data, pos)[0]
         pos += 2
-        if self.data_format == 25840:
+        if self.data_format in (25840, -22976):
             v = self.num_colors - 1
             mask = 1
             shift = 0
@@ -284,9 +348,14 @@ class BSprite:
             self.rle_mask = mask - 1
             self.rle_shift = shift
 
+        size_u32 = (self.flags & 0x80) != 0
         for _ in range(self.num_modules):
-            clen = struct.unpack_from("<H", data, pos)[0]
-            pos += 2
+            if size_u32:
+                clen = struct.unpack_from("<I", data, pos)[0]
+                pos += 4
+            else:
+                clen = struct.unpack_from("<H", data, pos)[0]
+                pos += 2
             self.module_chunks.append(data[pos : pos + clen])
             pos += clen
 
@@ -410,6 +479,20 @@ class BSprite:
                     out.extend([cidx] * (b - 128))
                 else:
                     out.append(b)
+        elif fmt == 22258:  # I256RLE (l_gt8000.java)
+            while len(out) < total and n < clen:
+                b = struct.unpack_from("<b", chunk, n)[0]
+                n += 1
+                if b < 0:
+                    cnt = b + 128
+                    out.extend(chunk[n : n + cnt])
+                    n += cnt
+                else:
+                    if n >= clen:
+                        break
+                    cidx = chunk[n]
+                    n += 1
+                    out.extend([cidx] * b)
         elif fmt == 5632:
             while len(out) < total and n < clen:
                 b = chunk[n]
@@ -516,15 +599,52 @@ class BSprite:
             return QtGui.QImage()
 
         pal = self.palettes[pal_idx]
-        indices = self._decode_indices(mod_idx)
+        chunk = self.module_chunks[mod_idx] if mod_idx < len(self.module_chunks) else b""
         buf = bytearray(w * h * 4)
-        for idx, cidx in enumerate(indices):
-            argb = pal[cidx] if cidx < len(pal) else 0
-            off = idx * 4
-            buf[off] = argb & 0xFF
-            buf[off + 1] = (argb >> 8) & 0xFF
-            buf[off + 2] = (argb >> 16) & 0xFF
-            buf[off + 3] = (argb >> 24) & 0xFF
+        if self.data_format in (-23198, -23978):
+            total = w * h
+            alphas: List[int] = []
+            cidxs: List[int] = []
+            if self.data_format == -23198:  # A256_I256
+                for i in range(0, min(len(chunk), total * 2), 2):
+                    alphas.append(chunk[i])
+                    cidxs.append(chunk[i + 1])
+            else:  # -23978 A256_I256RLE
+                p = 0
+                cl = len(chunk)
+                while len(cidxs) < total and p < cl:
+                    b = chunk[p]; p += 1
+                    if b > 127:
+                        cnt = b - 128
+                        cidxs.extend(chunk[p : p + cnt]); p += cnt
+                    else:
+                        if p >= cl: break
+                        cidxs.extend([chunk[p]] * b); p += 1
+                while len(alphas) < total and p < cl:
+                    b = chunk[p]; p += 1
+                    if b == 254 and p + 1 < cl:
+                        cnt, aval = chunk[p], chunk[p + 1]; p += 2
+                        alphas.extend([aval] * cnt)
+                    else:
+                        alphas.append(b)
+            for idx in range(min(total, len(cidxs))):
+                rgb = (pal[cidxs[idx]] if cidxs[idx] < len(pal) else 0) & 0xFFFFFF
+                a = alphas[idx] if idx < len(alphas) else 255
+                argb = (a << 24) | rgb
+                off = idx * 4
+                buf[off] = argb & 0xFF
+                buf[off + 1] = (argb >> 8) & 0xFF
+                buf[off + 2] = (argb >> 16) & 0xFF
+                buf[off + 3] = (argb >> 24) & 0xFF
+        else:
+            indices = self._decode_indices(mod_idx)
+            for idx, cidx in enumerate(indices):
+                argb = pal[cidx] if cidx < len(pal) else 0
+                off = idx * 4
+                buf[off] = argb & 0xFF
+                buf[off + 1] = (argb >> 8) & 0xFF
+                buf[off + 2] = (argb >> 16) & 0xFF
+                buf[off + 3] = (argb >> 24) & 0xFF
 
         img = QtGui.QImage(bytes(buf), w, h, w * 4, QtGui.QImage.Format_ARGB32).copy()
         self._mod_cache[key] = img
@@ -972,16 +1092,31 @@ class BrickTilesetResolver:
         brick_properties: Sequence[Dict[str, object]],
         tileset_map: Optional[Dict[str, object]],
         tile_px: int = 10,
+        profile: str = "lite",
     ) -> None:
         self.arc11_entries = list(arc11_entries)
         self.tile_px = max(1, int(tile_px))
-        self.si_tileset_entry = ARC11_BRICK_TILESET_ENTRY
-        self.si_switch_entry = ARC11_SWITCH_ENTRY
+        self.profile = profile
+        if profile == "full":
+            self.sprite_archive_name = "9"
+            self.si_tileset_entry = 10   # /9[10] a[50]
+            self.si_curved_entry = 11    # /9[11] a[51]
+            self.si_falling_entry = 16   # /9[16] a[56]
+            self.si_mystery_entry = -1
+            self.si_switch_entry = 29    # /9[29] a[71]
+        else:
+            self.sprite_archive_name = "11"
+            self.si_tileset_entry = ARC11_BRICK_TILESET_ENTRY
+            self.si_curved_entry = ARC11_CURVED_BRICK_ENTRY
+            self.si_falling_entry = ARC11_FALLING_BLOCK_ENTRY
+            self.si_mystery_entry = ARC11_MYSTERY_ENTRY
+            self.si_switch_entry = ARC11_SWITCH_ENTRY
         self.compact_brick_defs = False
 
         self.sprite = BSprite(b"\x00" * 24)
-        if len(self.arc11_entries) > ARC11_BRICK_TILESET_ENTRY and self.arc11_entries[ARC11_BRICK_TILESET_ENTRY]:
-            raw_ts = self.arc11_entries[ARC11_BRICK_TILESET_ENTRY]
+        ts_idx = self.si_tileset_entry
+        if len(self.arc11_entries) > ts_idx and self.arc11_entries[ts_idx]:
+            raw_ts = self.arc11_entries[ts_idx]
             try:
                 self.sprite = BSprite(raw_ts)
             except Exception as exc:
@@ -1186,12 +1321,23 @@ class BrickTilesetResolver:
         beh = int(bdef[5]) if bdef and len(bdef) > 5 else 0
         hp_tier = int(bdef[3]) if bdef and len(bdef) > 3 else 0
 
+        # GT-S8000 (Full /16 + /9): rule type index 16 marks static background/wall
+        # tiles. In i_gts8000.java these are pulled out of the tileset layout map
+        # (i.a(short[][]) -> i.e[][]) and drawn directly as sprite frame tile_id-1
+        # of /9[10] (a[50]); they intentionally have no anchor in /16[82].
+        if self.profile == "full" and bdef is not None and len(bdef) > 3 and int(bdef[3]) == 16:
+            img = self.sprite.render_frame(tile_id - 1, pal_idx)
+            if not img.isNull():
+                res = BrickRender(QtGui.QPixmap.fromImage(img), 0, 0)
+                self._render_cache[key] = res
+                return res
+
         # Curved bricks (behavior == 30) drawn from /11[4] (k.a[57])
         if beh == 30:
             f_idx = self.brick_index_by_pair.get((mat, var), -1)
             n6 = (f_idx - 12) if f_idx > 134 else f_idx
             if 123 <= n6 <= 134:
-                sp = self.get_arc11_sprite(ARC11_CURVED_BRICK_ENTRY)
+                sp = self.get_arc11_sprite(self.si_curved_entry)
                 if sp is not None:
                     if n6 <= 126:
                         n7, n8, n12 = 2, 3, 0
@@ -1233,15 +1379,15 @@ class BrickTilesetResolver:
         p = QtGui.QPainter(canvas)
         drew_any = False
 
-        if hp_tier == 12:
-            sp = self.get_arc11_sprite(ARC11_FALLING_BLOCK_ENTRY)
+        if hp_tier == 12 and self.profile != "full":
+            sp = self.get_arc11_sprite(self.si_falling_entry)
             if sp is not None:
                 im = sp.render_frame(0, 0)
                 if not im.isNull():
                     p.drawImage(0, 0, im)
                     drew_any = True
         elif beh == 19:
-            sp = self.get_arc11_sprite(ARC11_SWITCH_ENTRY)
+            sp = self.get_arc11_sprite(self.si_switch_entry)
             if sp is not None:
                 for dx in range(span_w):
                     fid = 0 if dx == 0 else (2 if dx == span_w - 1 else 1)
@@ -1255,7 +1401,10 @@ class BrickTilesetResolver:
                 n7, n8 = anchor
                 rows_n = len(self.tileset_grid)
                 cols_n = len(self.tileset_grid[0])
-                if 7 <= var <= 10 and mat < 5:
+                stretchable = (
+                    7 <= var <= 10 and (mat in (1, 2, 3, 4, 7, 9) if self.profile == "full" else mat < 5)
+                )
+                if stretchable:
                     for dx in (0, 1):
                         if 0 <= n8 < rows_n and 0 <= n7 + dx < cols_n:
                             f_tid = int(self.tileset_grid[n8][n7 + dx])
@@ -1279,7 +1428,7 @@ class BrickTilesetResolver:
                                         drew_any = True
 
         if beh == 20:
-            sp = self.get_arc11_sprite(ARC11_MYSTERY_ENTRY)
+            sp = self.get_arc11_sprite(self.si_mystery_entry)
             if sp is not None:
                 im = sp.render_frame(0, 0)
                 if not im.isNull():
