@@ -1198,6 +1198,11 @@ class BrickTilesetResolver:
             return int(self.world_configs[world_idx][14])
         return 0
 
+    def get_world_boost_palette(self, world_idx: int) -> int:
+        if 0 <= world_idx < len(self.world_configs) and len(self.world_configs[world_idx]) > 16:
+            return int(self.world_configs[world_idx][16])
+        return 0
+
     def get_brick_def(self, tile_id: int) -> Optional[List[int]]:
         attr = self.attrs_by_id.get(tile_id)
         if not attr:
@@ -1351,10 +1356,14 @@ class BrickTilesetResolver:
             if kind == 29:
                 sp = self.get_arc11_sprite(48)
                 if sp is not None:
-                    img = sp.render_frame(0, 0)
-                    if not img.isNull():
+                    if len(sp.anim_aframe_count) > 1:
+                        img, ox, oy = sp.render_anim_frame_with_origin(1, 0, 0)
+                        off_x, off_y = (tp // 2) - ox, (tp // 2) - oy
+                    else:
+                        img = sp.render_frame(0, 0)
                         off_x = -max(0, (img.width() - tp) // 2)
                         off_y = -max(0, (img.height() - tp) // 2)
+                    if not img.isNull():
                         res = BrickRender(QtGui.QPixmap.fromImage(img), off_x, off_y)
                         self._render_cache[key] = res
                         return res
@@ -1373,6 +1382,19 @@ class BrickTilesetResolver:
                             (target_w - scaled.width()) // 2,
                             (target_h - scaled.height()) // 2,
                         )
+                        self._render_cache[key] = res
+                        return res
+
+        # GT-S8000 boost pad bricks (behavior == 32 -> /9[44] anim (f_idx - 148) * 3)
+        if self.profile == "full" and beh == 32:
+            f_idx = self.brick_index_by_pair.get((mat, var), -1)
+            sp = self.get_arc11_sprite(44)
+            if sp is not None and f_idx >= 148:
+                anim_id = (f_idx - 148) * 3
+                if 0 <= anim_id < len(sp.anim_aframe_count):
+                    img, ox, oy = sp.render_anim_frame_with_origin(anim_id, 0, 0)
+                    if not img.isNull():
+                        res = BrickRender(QtGui.QPixmap.fromImage(img), tp - ox, tp - oy)
                         self._render_cache[key] = res
                         return res
 

@@ -16,6 +16,7 @@ from src.ui.ui_level import LevelEditorTab
 from src.ui.ui_rules import RulesEditorTab
 from src.ui.ui_sprites import SpriteEditorTab
 from src.ui.ui_strings import StringEditorTab
+from src.ui.ui_subgrid import MovingSubgridTab
 from src.ui.ui_tileset import TilesetBlockEditorTab
 
 QAction = getattr(QtGui, "QAction", None) or QtWidgets.QAction
@@ -64,13 +65,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.undo_act = QAction("&Undo", self)
         self.undo_act.setShortcut("Ctrl+Z")
         self.undo_act.setEnabled(False)
-        self.undo_act.triggered.connect(lambda: self.level_tab.undo() if self.tabs.currentWidget() is self.level_tab else None)
+        self.undo_act.triggered.connect(self.action_undo)
         edit_menu.addAction(self.undo_act)
 
         self.redo_act = QAction("&Redo", self)
         self.redo_act.setShortcut("Ctrl+Y")
         self.redo_act.setEnabled(False)
-        self.redo_act.triggered.connect(lambda: self.level_tab.redo() if self.tabs.currentWidget() is self.level_tab else None)
+        self.redo_act.triggered.connect(self.action_redo)
         edit_menu.addAction(self.redo_act)
 
         tools_menu = menu_bar.addMenu("&Tools")
@@ -95,9 +96,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self.string_tab.load_font_archives(self.archive_tab.archive_buffers)
 
     def _update_undo_redo(self, *_: object) -> None:
-        is_lvl = self.tabs.currentWidget() is self.level_tab
-        self.undo_act.setEnabled(is_lvl and self.level_tab.can_undo())
-        self.redo_act.setEnabled(is_lvl and self.level_tab.can_redo())
+        cur = self.tabs.currentWidget()
+        if cur is self.level_tab:
+            self.undo_act.setEnabled(self.level_tab.can_undo())
+            self.redo_act.setEnabled(self.level_tab.can_redo())
+        elif cur is self.subgrid_tab:
+            self.undo_act.setEnabled(self.subgrid_tab.can_undo())
+            self.redo_act.setEnabled(self.subgrid_tab.can_redo())
+        else:
+            self.undo_act.setEnabled(False)
+            self.redo_act.setEnabled(False)
+
+    def action_undo(self) -> None:
+        cur = self.tabs.currentWidget()
+        if cur in (self.level_tab, self.subgrid_tab):
+            cur.undo()
+
+    def action_redo(self) -> None:
+        cur = self.tabs.currentWidget()
+        if cur in (self.level_tab, self.subgrid_tab):
+            cur.redo()
 
     def _build_ui(self) -> None:
         self.tabs = QtWidgets.QTabWidget()
@@ -105,10 +123,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(self.tabs)
 
         self.level_tab = LevelEditorTab()
-        self.level_tab.modified.connect(self._mark_dirty)
+        self.level_tab.modified.connect(self._on_level_modified)
         self.level_tab.history_changed.connect(self._update_undo_redo)
         self.level_tab.status_message.connect(self.statusBar().showMessage)
         self.tabs.addTab(self.level_tab, "Levels")
+
+        self.subgrid_tab = MovingSubgridTab()
+        self.subgrid_tab.subgrid_modified.connect(self._on_subgrid_modified)
+        self.subgrid_tab.history_changed.connect(self._update_undo_redo)
+        self.subgrid_tab.status_message.connect(self.statusBar().showMessage)
+        self.tabs.addTab(self.subgrid_tab, "Sub-Grids")
 
         self.blocks_tab = TilesetBlockEditorTab()
         self.blocks_tab.tileset_modified.connect(self._on_tileset_modified)
@@ -169,6 +193,14 @@ class MainWindow(QtWidgets.QMainWindow):
     def _mark_dirty(self) -> None:
         self.dirty = True
 
+    def _on_level_modified(self) -> None:
+        self.dirty = True
+        self.subgrid_tab.refresh_usage()
+
+    def _on_subgrid_modified(self) -> None:
+        self.dirty = True
+        self.level_tab.refresh_moving_overlays()
+
     def _level_archive_key(self) -> Optional[str]:
         return self._find_archive_key("16") or self._find_archive_key("14")
 
@@ -207,12 +239,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.dirty = True
         self._rebuild_tileset_resolver()
         self.level_tab.load_data(self.archive_tab.archive_buffers, self.level_model, self.tileset_resolver)
+        self.subgrid_tab.load_data(self.level_model, self.tileset_resolver)
         self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
 
     def _on_tileset_modified(self) -> None:
         self.dirty = True
         self._rebuild_tileset_resolver()
         self.level_tab.load_data(self.archive_tab.archive_buffers, self.level_model, self.tileset_resolver)
+        self.subgrid_tab.load_data(self.level_model, self.tileset_resolver)
         self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
         self.rules_tab.load_model(self.level_model)
         self.sprite_tab.load_archives(self.archive_tab.archive_buffers)
@@ -231,6 +265,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if low == sp_key:
             self._rebuild_tileset_resolver()
             self.level_tab.load_data(self.archive_tab.archive_buffers, self.level_model, self.tileset_resolver)
+            self.subgrid_tab.load_data(self.level_model, self.tileset_resolver)
             self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(sp_key))
         elif low == "2":
             self.string_tab.load_font_archives(self.archive_tab.archive_buffers)
@@ -319,6 +354,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.tileset_resolver = None
 
             self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver)
+            self.subgrid_tab.load_data(self.level_model, self.tileset_resolver)
             self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
             self.rules_tab.load_model(self.level_model)
             self.dirty = False

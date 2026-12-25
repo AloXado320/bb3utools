@@ -93,12 +93,15 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         super().__init__(parent)
         self.grid: List[List[int]] = []
         self.events: List[Dict[str, Any]] = []
+        self.moving_overlays: List[Tuple[float, float, int, int, int]] = []
         self.attrs_map: Dict[int, Dict[str, int]] = {}
         self.tileset_resolver: Optional[BrickTilesetResolver] = None
         self.active_palette = 0
+        self.world_idx = 0
         self.bg_pixmap = QtGui.QPixmap()
         self.bg_preserve_aspect = False
         self.show_background = True
+        self.show_moving_groups = True
         self.show_event_guides = True
         self.show_event_entities = True
         self.show_tile_ids = False
@@ -150,6 +153,8 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         resolver: Optional[BrickTilesetResolver] = None,
         bg_pixmap: Optional[QtGui.QPixmap] = None,
         palette_idx: int = 0,
+        moving_overlays: Optional[List[Tuple[float, float, int, int, int]]] = None,
+        world_idx: int = 0,
     ) -> None:
         self.grid = grid
         self.events = events
@@ -159,6 +164,9 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         self.cell_size = self.tile_px * self.scale_factor
         self.bg_pixmap = bg_pixmap if bg_pixmap is not None else QtGui.QPixmap()
         self.active_palette = palette_idx
+        self.world_idx = int(world_idx)
+        if moving_overlays is not None:
+            self.moving_overlays = moving_overlays
         self._last_stamp_rect = None
         if self.selected_cell is not None:
             sc, sr = self.selected_cell
@@ -425,35 +433,12 @@ class LevelCanvasWidget(QtWidgets.QWidget):
             selected = idx == self.selected_event_idx
 
             if op == 40:
-                # Spawn entity: type 1 is the purple arrow marker block (GT-S8000).
-                ftype = int(f.get("type", 0))
+                # Goal / Exit Portal region (i.l -> m[] type 3)
                 if pw <= 0 or ph <= 0:
                     pw, ph = 100.0 * sf, 90.0 * sf
-                if ftype == 1:
-                    im = resolver.get_arc11_frame_image(43, 0, pal)
-                    if not im.isNull():
-                        target_h = max(6, int(ph / 3.4))
-                        target_w = max(4, int(im.width() * target_h / max(1, im.height())))
-                        if target_w > pw * 0.65:
-                            target_w = max(2, int(pw * 0.65))
-                            target_h = max(2, int(im.height() * target_w / max(1, im.width())))
-                        scaled = im.scaled(
-                            target_w, target_h, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation
-                        )
-                        gap = max(1, int((ph - target_h * 3) / 4))
-                        cx = px + pw / 2.0
-                        sy = py + gap
-                        for k in range(3):
-                            painter.drawImage(
-                                QtCore.QRectF(cx - scaled.width() / 2.0, sy + k * (target_h + gap), scaled.width(), scaled.height()),
-                                scaled,
-                            )
-                        if selected:
-                            draw_rect(px, py, pw, ph, QtGui.QColor("#FFB74D"))
-                        continue
-                draw_rect(px, py, pw, ph, QtGui.QColor("#FFB74D"))
-                painter.setPen(QtGui.QColor("#FFE0B2"))
-                painter.drawText(int(px) + 2, int(py) + 11, "OP40 #%d" % int(f.get("id", 0)))
+                draw_rect(px, py, pw, ph, QtGui.QColor("#00E5FF"))
+                painter.setPen(QtGui.QColor("#B2EBF2"))
+                painter.drawText(int(px) + 2, int(py) + 11, "GOAL #%d" % int(f.get("id", 0)))
             elif op == 48:
                 # Kinematic spawner/entity (center object in GT-S8000 levels).
                 if not draw_sprite(61, px, py):
@@ -469,12 +454,21 @@ class LevelCanvasWidget(QtWidgets.QWidget):
             elif op == 54 or op == 83:
                 draw_rect(px, py, pw, ph, QtGui.QColor("#BA68C8"))
             elif op == 45:
-                r = max(2, int(2.5 * sf))
-                col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#FFD54F")
-                painter.setPen(QtGui.QPen(col, 1))
-                painter.setBrush(QtGui.QColor(255, 213, 79, 90))
-                painter.drawEllipse(QtCore.QPointF(px, py), r, r)
-                painter.setBrush(QtCore.Qt.NoBrush)
+                # Boost Arrow (/9[43], anim p0 = 0..11, palette c[X][16])
+                sp = resolver.get_arc11_sprite(43)
+                drew_arrow = False
+                if sp is not None:
+                    anim_id = int(f.get("p0", 0))
+                    bpal = resolver.get_world_boost_palette(self.world_idx) if hasattr(resolver, "get_world_boost_palette") else 0
+                    im, ox, oy = sp.render_anim_frame_with_origin(anim_id, 0, bpal)
+                    if not im.isNull():
+                        painter.drawImage(QtCore.QRectF(px - ox * sf, py - oy * sf, im.width() * sf, im.height() * sf), im)
+                        drew_arrow = True
+                if not drew_arrow or selected:
+                    r = max(3, int(3 * sf))
+                    col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#FFD54F")
+                    painter.setPen(QtGui.QPen(col, 1))
+                    painter.drawEllipse(QtCore.QPointF(px, py), r, r)
             elif op in (80, 81, 82, 84, 85, 47, 34, 35, 3, 49, 50, 51, 53):
                 r = max(2, int(2.0 * sf))
                 col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#80CBC4")
@@ -530,6 +524,14 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                     if self.grid[row][col] > 0:
                         self._draw_brick_at(painter, col * cs, row * cs, self.grid[row][col], 1, 1)
 
+        if self.show_moving_groups and self.moving_overlays:
+            for gx, gy, tid, sw, sh in self.moving_overlays:
+                rx = int(round(gx * cs))
+                ry = int(round(gy * cs))
+                self._draw_brick_at(painter, rx, ry, tid, sw, sh)
+                painter.setPen(QtGui.QPen(QtGui.QColor(255, 220, 120, 140), 1, QtCore.Qt.DashLine))
+                painter.drawRect(rx, ry, sw * cs, sh * cs)
+
         pen_w = 1 if self.scale_factor == 1 else 2
         for idx, ev in enumerate(self.events):
             if ev.get("type") not in ("powerup", "star"):
@@ -541,6 +543,11 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 )
                 painter.setPen(QtGui.QPen(col_c, pen_w))
                 painter.drawRect(ec * cs + 1, er * cs + 1, cs - 2, cs - 2)
+                if ev["type"] == "star" and self.tileset_resolver is not None and self.tileset_resolver.profile == "full":
+                    sim = self.tileset_resolver.get_arc11_frame_image(53, 0, 0)
+                    if not sim.isNull():
+                        sw_px, sh_px = sim.width() * self.scale_factor, sim.height() * self.scale_factor
+                        painter.drawImage(QtCore.QRectF(ec * cs + (cs - sw_px) / 2.0, er * cs + (cs - sh_px) / 2.0, sw_px, sh_px), sim)
 
         self._draw_event_entities(painter, self.scale_factor)
 

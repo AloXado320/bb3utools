@@ -86,6 +86,11 @@ class LevelEditorTab(QtWidgets.QWidget):
         self.chk_bg.toggled.connect(self._on_view_options_changed)
         row2.addWidget(self.chk_bg)
 
+        self.chk_moving = QtWidgets.QCheckBox("Moving")
+        self.chk_moving.setChecked(True)
+        self.chk_moving.toggled.connect(self._on_view_options_changed)
+        row2.addWidget(self.chk_moving)
+
         self.chk_guides = QtWidgets.QCheckBox("Guides")
         self.chk_guides.setChecked(True)
         self.chk_guides.toggled.connect(self._on_view_options_changed)
@@ -453,6 +458,13 @@ class LevelEditorTab(QtWidgets.QWidget):
         self._bg_bsprite.clear()
         self._on_layer_selected(self.layer_combo.currentIndex())
 
+    def refresh_moving_overlays(self) -> None:
+        kind, obj = self._current_target()
+        if kind != "campaign" or obj is None:
+            return
+        self.canvas.moving_overlays = self._build_moving_group_overlays(obj)
+        self.canvas.update()
+
     def _rebuild_layer_combo(self, select_layer: Tuple[str, int] = ("base", 0)) -> None:
         kind, obj = self._current_target()
         self.layer_combo.blockSignals(True)
@@ -511,11 +523,11 @@ class LevelEditorTab(QtWidgets.QWidget):
             bg_pm = self._get_world_bg_pixmap(world_idx)
             bg_idx = self._resolver.get_world_bg_index(world_idx) if self._resolver else world_idx
             self.canvas.bg_preserve_aspect = bool(self._bg_bsprite.get(bg_idx, False))
-        if hasattr(self.canvas, "moving_overlays"):
-            self.canvas.moving_overlays = self._build_moving_group_overlays(obj) if kind == "campaign" else []
+        overlays = self._build_moving_group_overlays(obj) if kind == "campaign" else []
         self.canvas.set_level_view(
             grid, events, self._attrs_map(),
             resolver=self._resolver, bg_pixmap=bg_pm, palette_idx=pal_idx,
+            moving_overlays=overlays, world_idx=world_idx,
         )
 
     def _add_layer(self, kind: str, with_wp: bool) -> None:
@@ -559,6 +571,7 @@ class LevelEditorTab(QtWidgets.QWidget):
 
     def _on_view_options_changed(self, _: bool) -> None:
         self.canvas.show_background = self.chk_bg.isChecked()
+        self.canvas.show_moving_groups = self.chk_moving.isChecked()
         self.canvas.show_event_guides = self.chk_guides.isChecked()
         self.canvas.show_event_entities = self.chk_events.isChecked()
         self.canvas.show_tile_ids = self.chk_ids.isChecked()

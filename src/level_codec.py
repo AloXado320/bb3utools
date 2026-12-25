@@ -1037,6 +1037,13 @@ class LevelArchiveModel:
                 entries[ts_idx] = encode_tileset_map_16(self.tileset_map)
             else:
                 entries[ts_idx] = encode_tileset_map(self.tileset_map)
+        if self.is_full:
+            for sid, sub in self.moving_subgrids.items():
+                if 0 <= FULL_SUBGRID_START + sid < len(entries):
+                    entries[FULL_SUBGRID_START + sid] = encode_tileset_map_16(sub)
+            for did, sub in getattr(self, "door_subgrids", {}).items():
+                if 0 <= FULL_DOOR_SUBGRID_START + did < len(entries):
+                    entries[FULL_DOOR_SUBGRID_START + did] = encode_tileset_map_16(sub)
         for idx, pool in self.extra_modes.items():
             if 0 <= idx < len(entries):
                 if self.is_full:
