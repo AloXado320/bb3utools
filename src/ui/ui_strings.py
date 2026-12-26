@@ -405,18 +405,26 @@ class StringEditorTab(QtWidgets.QWidget):
         self._refresh_preview()
 
     def _on_scale_changed(self, _: int) -> None:
-        self.preview.set_scale(int(self.scale_combo.currentData()))
+        self._refresh_preview()
 
     def _refresh_preview(self, *_: object) -> None:
+        scale = int(self.scale_combo.currentData()) if self.scale_combo.count() > 0 else 2
         bank = self._current_bank()
         if bank is None or not (0 <= self._cur_real_idx < len(bank.strings)):
+            self.preview.set_scale(scale)
             self.preview.set_image(QtGui.QImage())
             return
         img = _render_bb3u_text(
             bank.strings[self._cur_real_idx], self._font_sprite, self._glyph_map,
             base_pal=self.pal_spin.value(), max_width=self.wrap_spin.value(),
         )
+        self.preview.set_scale(scale)
         self.preview.set_image(img)
+        if not img.isNull():
+            w = max(16, img.width() * scale + 8)
+            h = max(16, img.height() * scale + 8)
+            self.preview.setMinimumSize(w, h)
+            self.preview.resize(w, h)
 
     def action_export_json(self) -> None:
         bank = self._current_bank()

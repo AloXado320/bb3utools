@@ -205,9 +205,7 @@ class FontGlyphMapDialog(QtWidgets.QDialog):
         for f in (1, 2, 3, 4):
             self.preview_scale_combo.addItem("%dx" % f, f)
         self.preview_scale_combo.setCurrentIndex(1)
-        self.preview_scale_combo.currentIndexChanged.connect(
-            lambda _: self.text_preview.set_scale(int(self.preview_scale_combo.currentData()))
-        )
+        self.preview_scale_combo.currentIndexChanged.connect(self._refresh_text_preview)
         pv_bar.addWidget(self.preview_scale_combo)
         pv_lay.addLayout(pv_bar)
 
@@ -290,6 +288,7 @@ class FontGlyphMapDialog(QtWidgets.QDialog):
         self._refresh_text_preview()
 
     def _refresh_text_preview(self, *_: object) -> None:
+        scale = int(self.preview_scale_combo.currentData()) if self.preview_scale_combo.count() > 0 else 2
         img = _render_bb3u_text(
             self.preview_text_edit.text(),
             self._font_sprite,
@@ -297,7 +296,13 @@ class FontGlyphMapDialog(QtWidgets.QDialog):
             base_pal=self._current_palette_idx(),
             max_width=0,
         )
+        self.text_preview.set_scale(scale)
         self.text_preview.set_image(img)
+        if not img.isNull():
+            w = max(16, img.width() * scale + 8)
+            h = max(16, img.height() * scale + 8)
+            self.text_preview.setMinimumSize(w, h)
+            self.text_preview.resize(w, h)
 
     def _icon_for_frame(self, frame_idx: int) -> QtGui.QIcon:
         if frame_idx in self._icon_cache:
