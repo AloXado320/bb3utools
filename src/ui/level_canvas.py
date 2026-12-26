@@ -543,7 +543,24 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                     col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#FFD54F")
                     painter.setPen(QtGui.QPen(col, 1))
                     painter.drawEllipse(QtCore.QPointF(px, py), r, r)
-            elif op in (81, 82, 84, 85, 47, 34, 35, 3, 49, 50, 51, 53):
+            elif op == 85:
+                # Ball-catcher / launcher hole (i.z -> m[] type 6, sprite /9[51])
+                sp = resolver.get_arc11_sprite(51)
+                drew_hole = False
+                if sp is not None:
+                    if len(sp.anim_aframe_count) > 0:
+                        im, ox, oy = sp.render_anim_frame_with_origin(0, 0, pal)
+                    else:
+                        im, ox, oy = sp.render_frame_with_origin(0, pal)
+                    if not im.isNull():
+                        painter.drawImage(QtCore.QRectF(px - ox * sf, py - oy * sf, im.width() * sf, im.height() * sf), im)
+                        drew_hole = True
+                if not drew_hole or selected:
+                    r = max(3, int(3 * sf))
+                    col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#80CBC4")
+                    painter.setPen(QtGui.QPen(col, 1))
+                    painter.drawEllipse(QtCore.QPointF(px, py), r, r)
+            elif op in (81, 82, 84, 47, 34, 35, 3, 49, 50, 51, 53):
                 r = max(2, int(2.0 * sf))
                 col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#80CBC4")
                 painter.setPen(QtGui.QPen(col, 1))

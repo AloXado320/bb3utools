@@ -1476,8 +1476,9 @@ class BrickTilesetResolver:
 
                     parts: List[Tuple[QtGui.QImage, int, int]] = []
                     frame_off = 40 if hp_tier == 4 else 0
+                    c_pal = max(0, min(pal_idx, max(0, sp.num_palettes - 1))) if self.profile == "full" else 0
                     for s in range(n7):
-                        parts.extend(sp.collect_frame_render_parts(n12 + s + frame_off, dx * tp, dy * tp, 0))
+                        parts.extend(sp.collect_frame_render_parts(n12 + s + frame_off, dx * tp, dy * tp, c_pal))
                     if parts:
                         min_x = min(x for _, x, _ in parts)
                         min_y = min(y for _, _, y in parts)

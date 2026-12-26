@@ -202,12 +202,18 @@ class LevelEditorTab(QtWidgets.QWidget):
         self.level_combo.blockSignals(True)
         self.level_combo.clear()
         if level_model is not None:
+            arc_tag = "/16" if getattr(level_model, "is_full", False) else "/14"
             for pos, lvl in enumerate(level_model.levels):
                 idx = int(lvl["level_index"])
-                lbl = "L35 (W5-Boss)" if lvl.get("is_boss") else "L%02d (W%d-S%d)" % (idx, lvl["world"], lvl["stage"])
+                if lvl.get("is_bonus"):
+                    lbl = "L%02d (Bonus-%d)" % (idx, lvl["stage"])
+                elif lvl.get("is_boss"):
+                    lbl = "L%02d (W%d-Boss)" % (idx, lvl["world"])
+                else:
+                    lbl = "L%02d (W%d-S%d)" % (idx, lvl["world"], lvl["stage"])
                 self.level_combo.addItem(lbl, ("campaign", pos))
             for e_idx, pool in sorted(level_model.extra_modes.items()):
-                self.level_combo.addItem("/14[%d] %s" % (e_idx, pool["name"]), ("extra", e_idx))
+                self.level_combo.addItem("%s[%d] %s" % (arc_tag, e_idx, pool["name"]), ("extra", e_idx))
         self.level_combo.blockSignals(False)
 
         if self.level_combo.count() > 0:
