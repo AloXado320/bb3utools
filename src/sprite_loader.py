@@ -1241,6 +1241,11 @@ class BrickTilesetResolver:
             return int(self.world_configs[world_idx][16])
         return 0
 
+    def get_world_laser_palette(self, world_idx: int) -> int:
+        if 0 <= world_idx < len(self.world_configs) and len(self.world_configs[world_idx]) > 15:
+            return int(self.world_configs[world_idx][15])
+        return 0
+
     def get_brick_def(self, tile_id: int) -> Optional[List[int]]:
         attr = self.attrs_by_id.get(tile_id)
         if not attr:

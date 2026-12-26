@@ -12,7 +12,7 @@ from src.level_codec import (
     decode_full_opcode_fields,
     encode_full_opcode_fields,
 )
-from src.ui.moving_preview import MovingGroupPreviewWidget
+from src.ui.moving_preview import FullEventPreviewWidget, MovingGroupPreviewWidget
 
 
 EVENT_TYPES: List[Tuple[str, str]] = [
@@ -78,6 +78,7 @@ class EventEditorDialog(QtWidgets.QDialog):
         is_new: bool = False,
         tile_px: int = 10,
         subgrids: Optional[Dict[int, Dict[str, Any]]] = None,
+        door_subgrids: Optional[Dict[int, Dict[str, Any]]] = None,
         resolver: Any = None,
         world_idx: int = 0,
         board_size: Tuple[int, int] = (23, 20),
@@ -89,6 +90,7 @@ class EventEditorDialog(QtWidgets.QDialog):
         self._is_new = is_new
         self._tile_px = max(1, int(tile_px))
         self._subgrids = subgrids or {}
+        self._door_subgrids = door_subgrids or {}
         self._resolver = resolver
         self._world_idx = int(world_idx)
         self._board_size = board_size
@@ -234,12 +236,21 @@ class EventEditorDialog(QtWidgets.QDialog):
         self.fo_opcode_combo.currentIndexChanged.connect(self._on_full_op_changed)
         fo_top.addWidget(self.fo_opcode_combo, 1)
         l_fo.addLayout(fo_top)
+        fo_body = QtWidgets.QHBoxLayout()
+        fo_body.setContentsMargins(0, 0, 0, 0)
         fo_scroll = QtWidgets.QScrollArea()
         fo_scroll.setWidgetResizable(True)
+        fo_scroll.setMinimumWidth(250)
         self.fo_fields_widget = QtWidgets.QWidget()
         self.fo_fields_form = QtWidgets.QFormLayout(self.fo_fields_widget)
         fo_scroll.setWidget(self.fo_fields_widget)
-        l_fo.addWidget(fo_scroll, 1)
+        fo_body.addWidget(fo_scroll, 1)
+        self.fo_preview = FullEventPreviewWidget(
+            resolver=self._resolver, door_subgrids=self._door_subgrids,
+            world_idx=self._world_idx, tile_px=self._tile_px, parent=p_fo,
+        )
+        fo_body.addWidget(self.fo_preview, 1)
+        l_fo.addLayout(fo_body, 1)
         self.fo_hex_preview = QtWidgets.QLineEdit()
         self.fo_hex_preview.setReadOnly(True)
         l_fo.addWidget(self.fo_hex_preview)
@@ -321,6 +332,7 @@ class EventEditorDialog(QtWidgets.QDialog):
         vals = {k: sp.value() for k, sp in self._full_op_spins.items()}
         raw = encode_full_opcode_fields(op, self._full_op_base_bytes, vals)
         self.fo_hex_preview.setText(raw.hex(" "))
+        self.fo_preview.set_event(op, vals)
 
     def _on_full_op_changed(self, _: int) -> None:
         if not self._is_new:

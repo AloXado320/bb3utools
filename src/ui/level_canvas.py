@@ -492,11 +492,41 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 painter.setPen(QtGui.QColor("#FFE082"))
                 painter.drawText(int(px) + 2, int(py) + 11, "FX #%d" % int(f.get("id", 0)))
             elif op == 39:
-                draw_rect(px, py, pw, ph, QtGui.QColor("#4DD0E1"))
-                painter.setPen(QtGui.QColor("#80DEEA"))
-                painter.drawText(int(px) + 2, int(py) + 11, "ZONE #%d" % int(f.get("id", 0)))
+                # Death / Laser Barrier (i.k -> at[], sprites /9[46] + /9[47])
+                is_active = int(f.get("active", f.get("p1", 1))) == 1 and int(f.get("delay", f.get("p0", 0))) == 0
+                lcol = QtGui.QColor("#FF5252") if is_active else QtGui.QColor("#B0BEC5")
+                draw_rect(px, py, pw, ph, lcol)
+                lpal = resolver.get_world_laser_palette(self.world_idx) if hasattr(resolver, "get_world_laser_palette") else 0
+                sp_beam = resolver.get_arc11_sprite(46)
+                if sp_beam is not None and pw > 0 and ph > 0:
+                    bim = sp_beam.render_frame(0, lpal)
+                    if not bim.isNull():
+                        sw_b = max(2.0, bim.width() * sf)
+                        sh_b = max(2.0, bim.height() * sf)
+                        painter.save()
+                        if not is_active:
+                            painter.setOpacity(0.45)
+                        painter.setClipRect(QtCore.QRectF(px, py, pw, ph))
+                        if pw >= ph:
+                            cx = px
+                            while cx < px + pw:
+                                painter.drawImage(QtCore.QRectF(cx, py, sw_b, sh_b), bim)
+                                cx += sw_b
+                        else:
+                            rbim = bim.transformed(QtGui.QTransform().rotate(90))
+                            cy = py
+                            while cy < py + ph:
+                                painter.drawImage(QtCore.QRectF(px, cy, sh_b, sw_b), rbim)
+                                cy += sw_b
+                        painter.restore()
+                painter.setPen(QtGui.QColor("#FFCDD2") if is_active else QtGui.QColor("#CFD8DC"))
+                painter.drawText(int(px) + 2, int(py) + 11, "LASER #%d%s" % (int(f.get("id", 0)), "" if is_active else " (OFF)"))
             elif op == 54 or op == 83:
                 draw_rect(px, py, pw, ph, QtGui.QColor("#BA68C8"))
+            elif op == 80 and pw > 0 and ph > 0:
+                draw_rect(px, py, pw, ph, QtGui.QColor("#80CBC4"))
+                painter.setPen(QtGui.QColor("#B2DFDB"))
+                painter.drawText(int(px) + 2, int(py) + 11, "TRIG #%d -> S%d" % (int(f.get("id", 0)), int(f.get("script_id", 0))))
             elif op == 45:
                 # Boost Arrow (/9[43], anim p0 = 0..11, palette c[X][16])
                 sp = resolver.get_arc11_sprite(43)
@@ -513,7 +543,7 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                     col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#FFD54F")
                     painter.setPen(QtGui.QPen(col, 1))
                     painter.drawEllipse(QtCore.QPointF(px, py), r, r)
-            elif op in (80, 81, 82, 84, 85, 47, 34, 35, 3, 49, 50, 51, 53):
+            elif op in (81, 82, 84, 85, 47, 34, 35, 3, 49, 50, 51, 53):
                 r = max(2, int(2.0 * sf))
                 col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#80CBC4")
                 painter.setPen(QtGui.QPen(col, 1))

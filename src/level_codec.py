@@ -97,9 +97,9 @@ FULL_OPCODE_META: Dict[int, Tuple[str, List[Tuple[int, str, str]]]] = {
         (9, "u16", "p1"), (11, "u16", "p2"), (13, "u16", "p3"),
         (15, "u16", "p4"), (17, "u16", "p5"), (19, "u16", "p6"),
     ]),
-    39: ("Zone / Trigger Region", [
+    39: ("Death / Laser Barrier", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
-        (7, "u16", "w"), (9, "u16", "h"), (11, "u16", "p0"), (13, "u16", "p1"),
+        (7, "u16", "w"), (9, "u16", "h"), (11, "u16", "delay"), (13, "u16", "active"),
     ]),
     40: ("Spawn Entity", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
@@ -144,10 +144,10 @@ FULL_OPCODE_META: Dict[int, Tuple[str, List[Tuple[int, str, str]]]] = {
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
         (7, "u16", "w"), (9, "u16", "h"),
     ]),
-    80: ("Spawn Entity (op80)", [
+    80: ("Ball Trigger Zone (op80)", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
-        (7, "u16", "p0"), (9, "u16", "p1"), (11, "u16", "p2"),
-        (13, "u16", "p3"), (15, "u16", "p4"), (17, "u16", "p5"),
+        (7, "u16", "active"), (9, "u16", "mode"), (11, "u16", "w"),
+        (13, "u16", "h"), (15, "u16", "count"), (17, "u16", "script_id"),
     ]),
     81: ("Kinematic / Platform (op81)", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
