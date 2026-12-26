@@ -82,15 +82,15 @@ FULL_OPCODE_META: Dict[int, Tuple[str, List[Tuple[int, str, str]]]] = {
     33: ("Trigger Rectangle (AP)", [
         (7, "u16", "x"), (9, "u16", "y"), (11, "u16", "w"), (13, "u16", "h"),
     ]),
-    34: ("Platform / Entity (type 1)", [
+    34: ("Paddle Spawner (type 1)", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
-        (9, "u16", "p0"), (11, "u16", "p1"), (13, "u16", "p2"),
-        (15, "u16", "p3"), (17, "u16", "p4"), (19, "u16", "p5"),
+        (9, "u16", "travel"), (11, "u16", "is_main"), (13, "u16", "size"),
+        (15, "u16", "orient"), (17, "u16", "is_ai"), (19, "u16", "active"),
     ]),
-    35: ("Platform / Entity (type 0)", [
+    35: ("Paddle Spawner (type 0)", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),
-        (9, "u16", "p0"), (11, "u16", "p1"), (13, "u16", "p2"),
-        (15, "u16", "p3"), (17, "u16", "p4"), (19, "u16", "p5"),
+        (9, "u16", "travel"), (11, "u16", "is_main"), (13, "u16", "size"),
+        (15, "u16", "orient"), (17, "u16", "is_ai"), (19, "u16", "active"),
     ]),
     36: ("Camera / Arena Bounds", [
         (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "p0"),
@@ -118,8 +118,8 @@ FULL_OPCODE_META: Dict[int, Tuple[str, List[Tuple[int, str, str]]]] = {
         (7, "u16", "p0"), (9, "u16", "type"), (11, "u16", "p1"),
         (13, "u16", "p2"), (15, "u16", "p3"),
     ]),
-    47: ("Spawn Kinematic Object (type 3)", [
-        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "flag"),
+    47: ("Gravity / Magnet Orb", [
+        (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"), (7, "u16", "active"),
     ]),
     48: ("Enemy / Boss Spawner", [
         (1, "u8", "id"), (2, "u16", "x"), (4, "u16", "y"),

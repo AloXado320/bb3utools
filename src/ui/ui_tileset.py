@@ -684,6 +684,8 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
                 quad = (n6 - 123) % 4
                 return (arc_name, self._resolver.si_curved_entry, "Frames", base + quad * step + (40 if hp_tier == 4 else 0))
             return (arc_name, self._resolver.si_curved_entry, "Frames", 0)
+        if is_full and (beh == 22 or hp_tier == 13):
+            return (arc_name, 9, "Frames", 0)
         if is_full and beh == 32:
             attr = self._resolver.attrs_by_id.get(tile_id)
             f_idx = (
@@ -758,6 +760,12 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
             sp = self._resolver.get_arc11_sprite(self._resolver.si_mystery_entry)
             if sp is not None:
                 parts.extend(sp.collect_frame_render_parts(0, (pw * tp) // 2, (ph * tp) // 2, 0))
+        elif is_full and (beh == 22 or hp_tier == 13):
+            sp = self._resolver.get_arc11_sprite(9)
+            if sp is not None:
+                im = sp.render_frame(0, 0)
+                if not im.isNull():
+                    return im, ((pw * tp - im.width()) // 2, (ph * tp - im.height()) // 2)
         elif beh in (30, 32):
             render = self._resolver.get_brick_render(tile_id, pw, ph, 0)
             if not render.pixmap.isNull():

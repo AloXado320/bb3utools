@@ -502,7 +502,6 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                     bim = sp_beam.render_frame(0, lpal)
                     if not bim.isNull():
                         sw_b = max(2.0, bim.width() * sf)
-                        sh_b = max(2.0, bim.height() * sf)
                         painter.save()
                         if not is_active:
                             painter.setOpacity(0.45)
@@ -510,13 +509,15 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                         if pw >= ph:
                             cx = px
                             while cx < px + pw:
-                                painter.drawImage(QtCore.QRectF(cx, py, sw_b, sh_b), bim)
+                                painter.drawImage(QtCore.QRectF(cx, py, sw_b, ph), bim)
                                 cx += sw_b
                         else:
-                            rbim = bim.transformed(QtGui.QTransform().rotate(90))
+                            board_mid_x = (len(self.grid[0]) * self.cell_size * 0.5) if (self.grid and self.grid[0]) else 0.0
+                            rot = 270 if (px + pw * 0.5) > board_mid_x else 90
+                            rbim = bim.transformed(QtGui.QTransform().rotate(rot))
                             cy = py
                             while cy < py + ph:
-                                painter.drawImage(QtCore.QRectF(px, cy, sh_b, sw_b), rbim)
+                                painter.drawImage(QtCore.QRectF(px, cy, pw, sw_b), rbim)
                                 cy += sw_b
                         painter.restore()
                 painter.setPen(QtGui.QColor("#FFCDD2") if is_active else QtGui.QColor("#CFD8DC"))
@@ -543,6 +544,51 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                     col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#FFD54F")
                     painter.setPen(QtGui.QPen(col, 1))
                     painter.drawEllipse(QtCore.QPointF(px, py), r, r)
+            elif op == 47:
+                # Gravity / Magnet Orb (i.p -> c[] type 3, sprite /9[45])
+                sp = resolver.get_arc11_sprite(45)
+                drew_orb = False
+                if sp is not None:
+                    im, ox, oy = sp.render_frame_with_origin(0, pal)
+                    if not im.isNull():
+                        painter.drawImage(QtCore.QRectF(px - ox * sf, py - oy * sf, im.width() * sf, im.height() * sf), im)
+                        drew_orb = True
+                if not drew_orb or selected:
+                    r = max(4, int(10 * sf))
+                    col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#40C4FF")
+                    painter.setPen(QtGui.QPen(col, 1.5))
+                    painter.drawEllipse(QtCore.QPointF(px, py), r, r)
+            elif op in (34, 35):
+                # Paddle Spawner (i.b -> g, orient: 0=Bottom, 1=Top, 2=Left, 3=Right)
+                orient = int(f.get("orient", f.get("p3", 0)))
+                is_active = int(f.get("active", f.get("p5", 1))) == 1
+                is_main = int(f.get("is_main", f.get("p1", 0))) == 1
+                pad_len = 86.0 * sf
+                pad_thk = 18.0 * sf
+                if orient in (2, 3):
+                    rx, ry, rw, rh = px - pad_thk * 0.5, py - pad_len * 0.5, pad_thk, pad_len
+                else:
+                    rx, ry, rw, rh = px - pad_len * 0.5, py - pad_thk * 0.5, pad_len, pad_thk
+                pcol = QtGui.QColor("#00E5FF") if is_main else (QtGui.QColor("#69F0AE") if is_active else QtGui.QColor("#90A4AE"))
+                painter.save()
+                if not is_active:
+                    painter.setOpacity(0.55)
+                fill = QtGui.QColor(pcol)
+                fill.setAlpha(95)
+                painter.fillRect(QtCore.QRectF(rx, ry, rw, rh), fill)
+                painter.setPen(QtGui.QPen(QtGui.QColor("#FFFFFF") if selected else pcol, 2 if selected else 1.5))
+                painter.drawRoundedRect(QtCore.QRectF(rx, ry, rw, rh), 4.0, 4.0)
+                if selected:
+                    travel = float(f.get("travel", f.get("p0", 0))) * sf
+                    if travel > 0:
+                        painter.setPen(QtGui.QPen(pcol, 1, QtCore.Qt.DashLine))
+                        if orient in (2, 3):
+                            painter.drawLine(QtCore.QPointF(px, py - travel * 0.5), QtCore.QPointF(px, py + travel * 0.5))
+                        else:
+                            painter.drawLine(QtCore.QPointF(px - travel * 0.5, py), QtCore.QPointF(px + travel * 0.5, py))
+                painter.setPen(QtGui.QColor("#FFFFFF"))
+                painter.drawText(int(rx) + 2, int(ry) - 3, "PAD #%d" % int(f.get("id", 0)))
+                painter.restore()
             elif op == 85:
                 # Ball-catcher / launcher hole (i.z -> m[] type 6, sprite /9[51])
                 sp = resolver.get_arc11_sprite(51)
@@ -560,7 +606,7 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                     col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#80CBC4")
                     painter.setPen(QtGui.QPen(col, 1))
                     painter.drawEllipse(QtCore.QPointF(px, py), r, r)
-            elif op in (81, 82, 84, 47, 34, 35, 3, 49, 50, 51, 53):
+            elif op in (81, 82, 84, 3, 49, 50, 51, 53):
                 r = max(2, int(2.0 * sf))
                 col = QtGui.QColor("#FFFFFF") if selected else QtGui.QColor("#80CBC4")
                 painter.setPen(QtGui.QPen(col, 1))

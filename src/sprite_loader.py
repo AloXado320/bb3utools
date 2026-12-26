@@ -1438,6 +1438,18 @@ class BrickTilesetResolver:
                         self._render_cache[key] = res
                         return res
 
+        # GT-S8000 round bumper brick (#139, hp_tier == 13 / behavior == 22 -> /9[9])
+        if self.profile == "full" and (beh == 22 or hp_tier == 13):
+            sp = self.get_arc11_sprite(9)
+            if sp is not None:
+                img = sp.render_frame(0, 0)
+                if not img.isNull():
+                    off_x = (span_w * tp - img.width()) // 2
+                    off_y = (span_h * tp - img.height()) // 2
+                    res = BrickRender(QtGui.QPixmap.fromImage(img), off_x, off_y)
+                    self._render_cache[key] = res
+                    return res
+
         # GT-S8000 boost pad bricks (behavior == 32 -> /9[44] anim (f_idx - 148) * 3)
         if self.profile == "full" and beh == 32:
             f_idx = self.brick_index_by_pair.get((mat, var), -1)
@@ -1592,17 +1604,26 @@ class BrickTilesetResolver:
         if self.profile == "full" and bdef is not None and len(bdef) > 8:
             effect_idx = int(bdef[8])
             if effect_idx >= 0:
-                handle_entry = {62: 25, 64: 26, 66: 27, 70: 28}.get(62 + effect_idx)
+                handle_entry = {62: 25, 64: 26, 66: 27, 70: 28, 71: 29}.get(62 + effect_idx)
                 if handle_entry is not None:
                     sp = self.get_arc11_sprite(handle_entry)
                     if sp is not None:
-                        im = sp.render_frame(0, 0)
+                        anim_id = 0 if beh in (20, 31) else (int(bdef[9]) if len(bdef) > 9 else 0)
+                        im = QtGui.QImage()
+                        ox, oy = 0, 0
+                        if 0 <= anim_id < len(sp.anim_aframe_count):
+                            im, ox, oy = sp.render_anim_frame_with_origin(anim_id, 0, 0)
+                        if im.isNull():
+                            im, ox, oy = sp.render_frame_with_origin(0, 0)
                         if not im.isNull():
                             if beh in (20, 31):
-                                ex = (span_w * tp - im.width()) // 2
-                                ey = (span_h * tp - im.height()) // 2
+                                ex = (span_w * tp) // 2 - ox
+                                ey = (span_h * tp) // 2 - oy
+                                if ox == 0 and oy == 0:
+                                    ex = (span_w * tp - im.width()) // 2
+                                    ey = (span_h * tp - im.height()) // 2
                             else:
-                                ex, ey = 0, 0
+                                ex, ey = -ox, -oy
                             p.drawImage(ex, ey, im)
                             drew_any = True
 
