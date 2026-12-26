@@ -584,7 +584,7 @@ def decode_campaign_level(
     raw: bytes,
     level_index: int,
     archive_index: int,
-    tile_px: int = 10,
+    tile_px: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Decode a single BB3U campaign level entry (/14[2..37])."""
     if len(raw) < 5:
@@ -983,7 +983,7 @@ class LevelArchiveModel:
     ) -> None:
         self.raw_entries: List[bytes] = list(raw_entries)
         self.is_full: bool = len(raw_entries) >= 83
-        self.tile_px: int = 20 if (self.is_full and tile_px == 10) else tile_px
+        self.tile_px: int = int(tile_px) if (tile_px is not None and int(tile_px) > 0) else (20 if self.is_full else 10)
         self.part_starts: List[int] = list(part_starts) if part_starts else [0]
         self.prefixes: List[int] = list(prefixes) if prefixes else [0] * len(raw_entries)
         self.tileset_index: int = FULL_TILESET_MAP_INDEX if self.is_full else TILESET_MAP_INDEX
@@ -1079,7 +1079,7 @@ class LevelArchiveModel:
 
 def decode_levels_entries(
     entries: Sequence[bytes],
-    tile_px: int = 10,
+    tile_px: Optional[int] = None,
     part_starts: Optional[List[int]] = None,
     prefixes: Optional[List[int]] = None,
 ) -> LevelArchiveModel:

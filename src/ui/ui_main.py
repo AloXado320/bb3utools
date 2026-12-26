@@ -7,7 +7,7 @@ from Qt import QtGui, QtWidgets
 from parser import discover_jar_archives
 from src.jar_io import JarSession
 from src.level_codec import LevelArchiveModel, decode_levels_entries
-from src.sprite_loader import BrickTilesetResolver
+from src.sprite_loader import BrickTilesetResolver, detect_tile_px
 from src.string_codec import discover_string_banks, encode_string_bank
 from src.ui.ui_archive import ArchiveManagerTab
 from src.ui.ui_font import FontGlyphMapDialog
@@ -208,6 +208,14 @@ class MainWindow(QtWidgets.QMainWindow):
         is_full = bool(self.level_model and getattr(self.level_model, "is_full", False))
         return "9" if is_full else "11"
 
+    def _detect_tile_px_for_buffers(self, buffers: Dict[str, List[bytes]], is_full: bool) -> int:
+        sp_key = "9" if is_full else "11"
+        ts_idx = 10 if is_full else 3
+        for k, entries in buffers.items():
+            if k.lstrip("/").lower() == sp_key and len(entries) > ts_idx and entries[ts_idx]:
+                return detect_tile_px(entries[ts_idx], default_px=20 if is_full else 10)
+        return 20 if is_full else 10
+
     def _rebuild_tileset_resolver(self) -> None:
         self.tileset_resolver = None
         if self.level_model is None:
@@ -284,15 +292,16 @@ class MainWindow(QtWidgets.QMainWindow):
         if lvl_key is not None and low == lvl_key.lstrip("/").lower():
             is_full = low == "16"
             meta = self.archive_meta.get(archive_name, {})
+            detected_px = self._detect_tile_px_for_buffers(buffers, is_full)
             self.level_model = decode_levels_entries(
                 buffers[archive_name],
-                tile_px=20 if is_full else 10,
+                tile_px=detected_px,
                 part_starts=meta.get("part_starts"),
                 prefixes=meta.get("prefixes"),
             )
             self._rebuild_tileset_resolver()
             self.rules_tab.load_model(self.level_model)
-            self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver)
+            self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver, jar_session=self.jar_session)
             self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
         elif low in ("2", "4", "8", "9", "10", "11", "12", "13", "15"):
             self.sprite_tab.load_archives(buffers)
@@ -342,9 +351,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 is_full = lvl_key.lstrip("/").lower() == "16"
                 stage = "Decoding levels archive /%s" % lvl_key.lstrip("/")
                 meta = self.archive_meta[lvl_key]
+                detected_px = self._detect_tile_px_for_buffers(buffers, is_full)
                 self.level_model = decode_levels_entries(
                     buffers[lvl_key],
-                    tile_px=20 if is_full else 10,
+                    tile_px=detected_px,
                     part_starts=meta["part_starts"],
                     prefixes=meta["prefixes"],
                 )
@@ -353,7 +363,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.level_model = None
                 self.tileset_resolver = None
 
-            self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver)
+            self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver, jar_session=session)
             self.subgrid_tab.load_data(self.level_model, self.tileset_resolver)
             self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
             self.rules_tab.load_model(self.level_model)

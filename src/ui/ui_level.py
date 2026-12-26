@@ -30,6 +30,7 @@ class LevelEditorTab(QtWidgets.QWidget):
         self._archive_buffers: Dict[str, List[bytes]] = {}
         self._level_model: Optional[LevelArchiveModel] = None
         self._resolver: Optional[BrickTilesetResolver] = None
+        self._jar_session: Any = None
         self._bg_cache: Dict[int, QtGui.QPixmap] = {}
         self._bg_bsprite: Dict[int, bool] = {}
         self._histories: Dict[str, SnapshotHistory] = {}
@@ -179,10 +180,13 @@ class LevelEditorTab(QtWidgets.QWidget):
         archive_buffers: Dict[str, List[bytes]],
         level_model: Optional[LevelArchiveModel],
         resolver: Optional[BrickTilesetResolver],
+        jar_session: Any = None,
     ) -> None:
         self._archive_buffers = archive_buffers
         self._level_model = level_model
         self._resolver = resolver
+        if jar_session is not None:
+            self._jar_session = jar_session
         self._bg_cache.clear()
         self._bg_bsprite.clear()
         self._histories.clear()
@@ -449,6 +453,14 @@ class LevelEditorTab(QtWidgets.QWidget):
                 if not img.isNull():
                     pm = QtGui.QPixmap.fromImage(img)
                 break
+        if pm.isNull() and self._jar_session is not None:
+            target = "bg%d" % bg_idx
+            if self._jar_session.resolve_name(target) is not None:
+                raw_bg = self._jar_session.read_file(target)
+                if raw_bg:
+                    img = QtGui.QImage.fromData(raw_bg)
+                    if not img.isNull():
+                        pm = QtGui.QPixmap.fromImage(img)
         self._bg_cache[bg_idx] = pm
         self._bg_bsprite[bg_idx] = is_bsprite
         return pm

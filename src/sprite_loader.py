@@ -1104,6 +1104,23 @@ class BSprite:
         self._collect_frame_draws(fid, ox + self.aframe_ox[af_i], oy + self.aframe_oy[af_i], fl & 0xF, pal_idx, draws)
         return [(im, x, y) for x, y, im in draws]
 
+def detect_tile_px(sprite_raw: Optional[bytes], default_px: int = 10) -> int:
+    """Auto-detect native brick tile size (px) from the brick tileset BSprite (/11[3] or /9[10])."""
+    if not sprite_raw:
+        return default_px
+    try:
+        sp = BSprite(sprite_raw)
+    except Exception:
+        return default_px
+    counts: Dict[int, int] = {}
+    for i in range(sp.num_modules):
+        if sp.mod_type[i] != 0:
+            continue
+        w, h = int(sp.mod_w[i]), int(sp.mod_h[i])
+        if 4 <= w <= 40 and w == h:
+            counts[w] = counts.get(w, 0) + 1
+    return max(counts.items(), key=lambda kv: (kv[1], kv[0]))[0] if counts else default_px
+
 ARC11_BRICK_TILESET_ENTRY = 3   # k.a[56]
 ARC11_CURVED_BRICK_ENTRY = 4    # k.a[57]
 ARC11_FALLING_BLOCK_ENTRY = 5   # k.a[61]
