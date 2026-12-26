@@ -106,6 +106,12 @@ class LevelEditorTab(QtWidgets.QWidget):
         self.chk_ids = QtWidgets.QCheckBox("IDs")
         self.chk_ids.toggled.connect(self._on_view_options_changed)
         row2.addWidget(self.chk_ids)
+
+        self.chk_hand = QtWidgets.QCheckBox("Hand")
+        self.chk_hand.setChecked(False)
+        self.chk_hand.setToolTip("Pan / drag level view without editing bricks")
+        self.chk_hand.toggled.connect(lambda checked: self.canvas.set_pan_mode(checked))
+        row2.addWidget(self.chk_hand)
         row2.addStretch(1)
 
         self.btn_undo = QtWidgets.QPushButton("Undo")

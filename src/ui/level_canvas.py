@@ -98,6 +98,14 @@ def _event_xy(event) -> Tuple[int, int]:
     return int(event.x()), int(event.y())
 
 
+def _event_global_xy(event) -> Tuple[int, int]:
+    if hasattr(event, "globalPosition"):
+        pt = event.globalPosition()
+        return int(pt.x()), int(pt.y())
+    pt = event.globalPos()
+    return int(pt.x()), int(pt.y())
+
+
 class LevelCanvasWidget(QtWidgets.QWidget):
     cell_selected = QtCore.Signal(int, int)
     brick_picked = QtCore.Signal(int, int, int)
@@ -133,6 +141,9 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         self._erase_mode = False
         self._stroke_recorded = False
         self._last_stamp_rect: Optional[Tuple[int, int, int, int]] = None
+        self.pan_mode = False
+        self._panning = False
+        self._pan_last_global: Optional[Tuple[int, int]] = None
         self.setMouseTracking(True)
 
     def set_scale(self, factor: int) -> None:
@@ -140,6 +151,25 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         self.cell_size = self.tile_px * self.scale_factor
         self._update_canvas_size()
         self.update()
+
+    def set_pan_mode(self, enabled: bool) -> None:
+        self.pan_mode = bool(enabled)
+        self._panning = False
+        self._pan_last_global = None
+        if self.pan_mode:
+            self.hover_cell = None
+            self.setCursor(QtCore.Qt.OpenHandCursor)
+        else:
+            self.unsetCursor()
+        self.update()
+
+    def _find_scroll_area(self) -> Optional[QtWidgets.QScrollArea]:
+        p = self.parentWidget()
+        while p is not None:
+            if isinstance(p, QtWidgets.QScrollArea):
+                return p
+            p = p.parentWidget()
+        return None
 
     def set_brush(self, tile_id: int, stamp_w: int, stamp_h: int) -> None:
         self.active_tile_id = tile_id
@@ -274,6 +304,12 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         self.update()
 
     def mousePressEvent(self, event) -> None:
+        if self.pan_mode:
+            if event.button() == QtCore.Qt.LeftButton:
+                self._panning = True
+                self._pan_last_global = _event_global_xy(event)
+                self.setCursor(QtCore.Qt.ClosedHandCursor)
+            return
         cell = self._cell_at_pos(*_event_xy(event))
         if cell is None:
             return
@@ -302,6 +338,19 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 self.brick_picked.emit(0, 1, 1)
 
     def mouseMoveEvent(self, event) -> None:
+        if self.pan_mode:
+            if self._panning and self._pan_last_global is not None:
+                gx, gy = _event_global_xy(event)
+                dx = gx - self._pan_last_global[0]
+                dy = gy - self._pan_last_global[1]
+                self._pan_last_global = (gx, gy)
+                sa = self._find_scroll_area()
+                if sa is not None:
+                    hbar = sa.horizontalScrollBar()
+                    vbar = sa.verticalScrollBar()
+                    hbar.setValue(hbar.value() - dx)
+                    vbar.setValue(vbar.value() - dy)
+            return
         cell = self._cell_at_pos(*_event_xy(event))
         if cell != self.hover_cell:
             self.hover_cell = cell
@@ -321,6 +370,11 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         self._apply_stamp(col, row)
 
     def mouseReleaseEvent(self, event) -> None:
+        if self._panning:
+            self._panning = False
+            self._pan_last_global = None
+            self.setCursor(QtCore.Qt.OpenHandCursor if self.pan_mode else QtCore.Qt.ArrowCursor)
+            return
         self._painting = False
         self._stroke_recorded = False
         self._last_stamp_rect = None
@@ -686,7 +740,7 @@ class LevelCanvasWidget(QtWidgets.QWidget):
         if self.show_event_guides:
             self._draw_event_guides(painter)
 
-        if self.hover_cell is not None and not self._painting:
+        if not self.pan_mode and self.hover_cell is not None and not self._painting:
             hc, hr = self.hover_cell
             if self.active_tile_id > 0:
                 ox, oy = self._clamped_stamp_origin(hc, hr)
