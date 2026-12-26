@@ -1476,6 +1476,34 @@ class BrickTilesetResolver:
                         self._render_cache[key] = res
                         return res
 
+        # Switch / neon barrier bricks (behavior == 19 -> /9[29] or /11[17], preserves glow origin & vertical mode)
+        if beh == 19:
+            sp = self.get_arc11_sprite(self.si_switch_entry)
+            if sp is not None:
+                is_vert = span_h > span_w
+                count = span_h if is_vert else span_w
+                base = 6 if is_vert else 0
+                parts: List[Tuple[QtGui.QImage, int, int]] = []
+                for i in range(count):
+                    fid = base + (0 if i == 0 else (2 if i == count - 1 else 1))
+                    ox_i = 0 if is_vert else (i * tp)
+                    oy_i = (i * tp) if is_vert else 0
+                    parts.extend(sp.collect_frame_render_parts(fid, ox_i, oy_i, 0))
+                if parts:
+                    min_x = min(x for _, x, _ in parts)
+                    min_y = min(y for _, _, y in parts)
+                    max_x = max(x + im.width() for im, x, _ in parts)
+                    max_y = max(y + im.height() for im, _, y in parts)
+                    c_img = QtGui.QImage(max(1, max_x - min_x), max(1, max_y - min_y), QtGui.QImage.Format_ARGB32)
+                    c_img.fill(0x00000000)
+                    cp = QtGui.QPainter(c_img)
+                    for im, x, y in parts:
+                        cp.drawImage(x - min_x, y - min_y, im)
+                    cp.end()
+                    res = BrickRender(QtGui.QPixmap.fromImage(c_img), min_x, min_y)
+                    self._render_cache[key] = res
+                    return res
+
         canvas = QtGui.QImage(span_w * tp, span_h * tp, QtGui.QImage.Format_ARGB32)
         canvas.fill(0x00000000)
         p = QtGui.QPainter(canvas)
@@ -1488,15 +1516,6 @@ class BrickTilesetResolver:
                 if not im.isNull():
                     p.drawImage(0, 0, im)
                     drew_any = True
-        elif beh == 19:
-            sp = self.get_arc11_sprite(self.si_switch_entry)
-            if sp is not None:
-                for dx in range(span_w):
-                    fid = 0 if dx == 0 else (2 if dx == span_w - 1 else 1)
-                    im = sp.render_frame(fid, 0)
-                    if not im.isNull():
-                        p.drawImage(dx * tp, 0, im)
-                        drew_any = True
         else:
             anchor = self._patch_lookup.get(raw_byte)
             if anchor is not None and self.tileset_grid:

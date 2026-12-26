@@ -742,8 +742,12 @@ class TilesetBlockEditorTab(QtWidgets.QWidget):
         elif beh == 19:
             sp = self._resolver.get_arc11_sprite(self._resolver.si_switch_entry)
             if sp is not None:
-                for k in range(pw):
-                    parts.extend(sp.collect_frame_render_parts(0 if k == 0 else (2 if k == pw - 1 else 1), k * tp, 0, 0))
+                is_vert = ph > pw
+                count = ph if is_vert else pw
+                base = 6 if is_vert else 0
+                for k in range(count):
+                    fid = base + (0 if k == 0 else (2 if k == count - 1 else 1))
+                    parts.extend(sp.collect_frame_render_parts(fid, 0 if is_vert else k * tp, k * tp if is_vert else 0, 0))
         elif is_full and len(bdef) > 8 and int(bdef[8]) >= 0:
             handle_entry = {62: 25, 64: 26, 66: 27, 70: 28}.get(62 + int(bdef[8]))
             sp = self._resolver.get_arc11_sprite(handle_entry) if handle_entry is not None else None
