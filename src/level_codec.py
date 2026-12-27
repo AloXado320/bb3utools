@@ -949,7 +949,7 @@ def encode_tileset_map_16(tmap: Dict[str, Any]) -> bytes:
     return bytes(out)
 
 
-def decode_extra_mode_pool_16(raw: bytes, entry_index: int) -> Dict[str, Any]:
+def decode_extra_mode_pool_16(raw: bytes, entry_index: int, name: Optional[str] = None) -> Dict[str, Any]:
     """Decode /16[102..105] 16-bit arcade/versus/rush strip pools."""
     if len(raw) < 5:
         return {"entry_index": entry_index, "width": 0, "height": 0, "header_extra": [0, 0, 0], "grid": []}
@@ -958,7 +958,7 @@ def decode_extra_mode_pool_16(raw: bytes, entry_index: int) -> Dict[str, Any]:
     end = 5 + (w * h * 2)
     return {
         "entry_index": entry_index,
-        "name": FULL_EXTRA_MODE_INDICES.get(entry_index, "Extra Pool #%d" % entry_index),
+        "name": name or FULL_EXTRA_MODE_INDICES.get(entry_index, "Extra Pool #%d" % entry_index),
         "width": w,
         "height": h,
         "header_extra": extra,
@@ -969,6 +969,14 @@ def decode_extra_mode_pool_16(raw: bytes, entry_index: int) -> Dict[str, Any]:
 
 def encode_extra_mode_pool_16(pool: Dict[str, Any]) -> bytes:
     return encode_tileset_map_16(pool)
+
+
+def _is_pure_tileset_map_16(raw: bytes) -> bool:
+    """Return True if raw bytes match a standalone 16-bit tileset map (5-byte header, 0 bg layers, exact size)."""
+    if not raw or len(raw) < 5:
+        return False
+    w, h = raw[0], raw[1]
+    return w > 0 and h > 0 and raw[4] == 0 and len(raw) == 5 + (w * h * 2)
 
 
 class LevelArchiveModel:
@@ -986,8 +994,14 @@ class LevelArchiveModel:
         self.tile_px: int = int(tile_px) if (tile_px is not None and int(tile_px) > 0) else (20 if self.is_full else 10)
         self.part_starts: List[int] = list(part_starts) if part_starts else [0]
         self.prefixes: List[int] = list(prefixes) if prefixes else [0] * len(raw_entries)
-        self.tileset_index: int = FULL_TILESET_MAP_INDEX if self.is_full else TILESET_MAP_INDEX
-        self.subgrid_start: int = FULL_SUBGRID_START if self.is_full else len(raw_entries)
+        full_off = 0
+        if self.is_full:
+            if len(raw_entries) > 80 and _is_pure_tileset_map_16(raw_entries[80]):
+                full_off = -2
+        self.tileset_index: int = (FULL_TILESET_MAP_INDEX + full_off) if self.is_full else TILESET_MAP_INDEX
+        self.subgrid_start: int = (FULL_SUBGRID_START + full_off) if self.is_full else len(raw_entries)
+        self.subgrid_end: int = (FULL_SUBGRID_END + full_off) if self.is_full else len(raw_entries)
+        self.door_subgrid_start: int = (FULL_DOOR_SUBGRID_START + full_off) if self.is_full else len(raw_entries)
 
         self.brick_attributes: List[Dict[str, int]] = (
             decode_brick_attributes(raw_entries[0]) if len(raw_entries) > 0 and raw_entries[0] else []
@@ -998,7 +1012,7 @@ class LevelArchiveModel:
 
         self.levels: List[Dict[str, Any]] = []
         if self.is_full:
-            end_idx = min(CAMPAIGN_START_INDEX + FULL_CAMPAIGN_COUNT + FULL_BONUS_COUNT, len(raw_entries))
+            end_idx = min(self.tileset_index, len(raw_entries))
         else:
             end_idx = min(CAMPAIGN_END_INDEX, len(raw_entries))
         for arch_idx in range(CAMPAIGN_START_INDEX, end_idx):
@@ -1013,8 +1027,8 @@ class LevelArchiveModel:
 
         if self.is_full:
             self.tileset_map = (
-                decode_tileset_map_16(raw_entries[FULL_TILESET_MAP_INDEX])
-                if len(raw_entries) > FULL_TILESET_MAP_INDEX and raw_entries[FULL_TILESET_MAP_INDEX]
+                decode_tileset_map_16(raw_entries[self.tileset_index])
+                if len(raw_entries) > self.tileset_index and raw_entries[self.tileset_index]
                 else None
             )
         else:
@@ -1028,15 +1042,16 @@ class LevelArchiveModel:
         self.door_subgrids: Dict[int, Dict[str, Any]] = {}
         self.extra_modes: Dict[int, Dict[str, Any]] = {}
         if self.is_full:
-            for idx in range(FULL_SUBGRID_START, min(FULL_SUBGRID_END, len(raw_entries))):
+            for idx in range(self.subgrid_start, min(self.subgrid_end, len(raw_entries))):
                 if raw_entries[idx] and len(raw_entries[idx]) >= 5:
-                    self.moving_subgrids[idx - FULL_SUBGRID_START] = decode_tileset_map_16(raw_entries[idx])
-            for idx in range(FULL_DOOR_SUBGRID_START, len(raw_entries)):
+                    self.moving_subgrids[idx - self.subgrid_start] = decode_tileset_map_16(raw_entries[idx])
+            for idx in range(self.door_subgrid_start, len(raw_entries)):
                 if raw_entries[idx] and len(raw_entries[idx]) >= 5:
-                    self.door_subgrids[idx - FULL_DOOR_SUBGRID_START] = decode_tileset_map_16(raw_entries[idx])
-            for idx in FULL_EXTRA_MODE_INDICES:
-                if idx < len(raw_entries) and raw_entries[idx]:
-                    self.extra_modes[idx] = decode_extra_mode_pool_16(raw_entries[idx], idx)
+                    self.door_subgrids[idx - self.door_subgrid_start] = decode_tileset_map_16(raw_entries[idx])
+            for base_idx, pool_name in FULL_EXTRA_MODE_INDICES.items():
+                idx = base_idx + full_off
+                if 0 <= idx < len(raw_entries) and raw_entries[idx]:
+                    self.extra_modes[idx] = decode_extra_mode_pool_16(raw_entries[idx], idx, name=pool_name)
         else:
             for idx in EXTRA_MODE_INDICES:
                 if idx < len(raw_entries) and raw_entries[idx]:
@@ -1063,11 +1078,11 @@ class LevelArchiveModel:
                 entries[ts_idx] = encode_tileset_map(self.tileset_map)
         if self.is_full:
             for sid, sub in self.moving_subgrids.items():
-                if 0 <= FULL_SUBGRID_START + sid < len(entries):
-                    entries[FULL_SUBGRID_START + sid] = encode_tileset_map_16(sub)
+                if 0 <= self.subgrid_start + sid < len(entries):
+                    entries[self.subgrid_start + sid] = encode_tileset_map_16(sub)
             for did, sub in getattr(self, "door_subgrids", {}).items():
-                if 0 <= FULL_DOOR_SUBGRID_START + did < len(entries):
-                    entries[FULL_DOOR_SUBGRID_START + did] = encode_tileset_map_16(sub)
+                if 0 <= self.door_subgrid_start + did < len(entries):
+                    entries[self.door_subgrid_start + did] = encode_tileset_map_16(sub)
         for idx, pool in self.extra_modes.items():
             if 0 <= idx < len(entries):
                 if self.is_full:
