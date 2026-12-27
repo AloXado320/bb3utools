@@ -202,7 +202,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.level_tab.refresh_moving_overlays()
 
     def _level_archive_key(self) -> Optional[str]:
-        return self._find_archive_key("16") or self._find_archive_key("14")
+        return self._find_archive_key("23") or self._find_archive_key("16") or self._find_archive_key("14")
 
     def _sprite_archive_key(self) -> str:
         is_full = bool(self.level_model and getattr(self.level_model, "is_full", False))
@@ -290,7 +290,7 @@ class MainWindow(QtWidgets.QMainWindow):
         buffers = self.archive_tab.archive_buffers
         lvl_key = self._level_archive_key()
         if lvl_key is not None and low == lvl_key.lstrip("/").lower():
-            is_full = low == "16"
+            is_full = low in ("16", "23")
             meta = self.archive_meta.get(archive_name, {})
             detected_px = self._detect_tile_px_for_buffers(buffers, is_full)
             self.level_model = decode_levels_entries(
@@ -348,7 +348,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
             lvl_key = self._level_archive_key()
             if lvl_key is not None:
-                is_full = lvl_key.lstrip("/").lower() == "16"
+                is_full = lvl_key.lstrip("/").lower() in ("16", "23")
                 stage = "Decoding levels archive /%s" % lvl_key.lstrip("/")
                 meta = self.archive_meta[lvl_key]
                 detected_px = self._detect_tile_px_for_buffers(buffers, is_full)
