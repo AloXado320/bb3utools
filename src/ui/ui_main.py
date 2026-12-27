@@ -202,7 +202,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self.level_tab.refresh_moving_overlays()
 
     def _level_archive_key(self) -> Optional[str]:
-        return self._find_archive_key("23") or self._find_archive_key("16") or self._find_archive_key("14")
+        return (
+            self._find_archive_key("23")
+            or self._find_archive_key("22")
+            or self._find_archive_key("19")
+            or self._find_archive_key("16")
+            or self._find_archive_key("14")
+        )
 
     def _sprite_archive_key(self) -> str:
         is_full = bool(self.level_model and getattr(self.level_model, "is_full", False))
@@ -303,7 +309,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.rules_tab.load_model(self.level_model)
             self.level_tab.load_data(buffers, self.level_model, self.tileset_resolver, jar_session=self.jar_session)
             self.blocks_tab.load_data(self.level_model, self.tileset_resolver, self._find_archive_entries(self._sprite_archive_key()))
-        elif low in ("2", "4", "8", "9", "10", "11", "12", "13", "15"):
+        elif low in ("2", "4", "8", "9", "10", "11", "12", "13", "15", "18", "21"):
             self.sprite_tab.load_archives(buffers)
             if low == self._sprite_archive_key():
                 self._rebuild_tileset_resolver()
