@@ -561,9 +561,27 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                             painter.setOpacity(0.45)
                         painter.setClipRect(QtCore.QRectF(px, py, pw, ph))
                         if pw >= ph:
+                            # Mirror vertically when this horizontal laser belongs to a top paddle (orient == 1)
+                            cx_mid, cy_mid = px + pw * 0.5, py + ph * 0.5
+                            best_d = 1e18
+                            pad_orient = -1
+                            for pev in self.events:
+                                if int(pev.get("opcode", -1)) in (34, 35):
+                                    pf = self._full_event_fields(pev)
+                                    if pf.get("x") is not None and pf.get("y") is not None:
+                                        d = abs(float(pf["x"]) * sf - cx_mid) + abs(float(pf["y"]) * sf - cy_mid)
+                                        if d < best_d:
+                                            best_d = d
+                                            pad_orient = int(pf.get("orient", pf.get("p3", 0)))
+                            if pad_orient == -1:
+                                board_mid_y = (len(self.grid) * self.cell_size * 0.5) if self.grid else 0.0
+                                flip_top = cy_mid < board_mid_y
+                            else:
+                                flip_top = pad_orient == 1
+                            hbim = bim.mirrored(True, True) if flip_top else bim
                             cx = px
                             while cx < px + pw:
-                                painter.drawImage(QtCore.QRectF(cx, py, sw_b, ph), bim)
+                                painter.drawImage(QtCore.QRectF(cx, py, sw_b, ph), hbim)
                                 cx += sw_b
                         else:
                             board_mid_x = (len(self.grid[0]) * self.cell_size * 0.5) if (self.grid and self.grid[0]) else 0.0
@@ -617,9 +635,11 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 orient = int(f.get("orient", f.get("p3", 0)))
                 is_active = int(f.get("active", f.get("p5", 1))) == 1
                 is_main = int(f.get("is_main", f.get("p1", 0))) == 1
+                pad_size = int(f.get("size", f.get("p2", 2)))
+                base_len = float(pad_size) if pad_size > 10 else (72.0 + max(0, min(6, pad_size)) * 22.0)
                 tile_scale = self.tile_px / 20.0
-                pad_len = 86.0 * tile_scale * sf
-                pad_thk = 18.0 * tile_scale * sf
+                pad_len = base_len * tile_scale * sf
+                pad_thk = 24.0 * tile_scale * sf
                 pad_rad = max(2.0, 4.0 * tile_scale)
                 if orient in (2, 3):
                     rx, ry, rw, rh = px - pad_thk * 0.5, py - pad_len * 0.5, pad_thk, pad_len
