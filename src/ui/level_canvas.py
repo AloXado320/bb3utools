@@ -617,8 +617,10 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 orient = int(f.get("orient", f.get("p3", 0)))
                 is_active = int(f.get("active", f.get("p5", 1))) == 1
                 is_main = int(f.get("is_main", f.get("p1", 0))) == 1
-                pad_len = 86.0 * sf
-                pad_thk = 18.0 * sf
+                tile_scale = self.tile_px / 20.0
+                pad_len = 86.0 * tile_scale * sf
+                pad_thk = 18.0 * tile_scale * sf
+                pad_rad = max(2.0, 4.0 * tile_scale)
                 if orient in (2, 3):
                     rx, ry, rw, rh = px - pad_thk * 0.5, py - pad_len * 0.5, pad_thk, pad_len
                 else:
@@ -631,7 +633,7 @@ class LevelCanvasWidget(QtWidgets.QWidget):
                 fill.setAlpha(95)
                 painter.fillRect(QtCore.QRectF(rx, ry, rw, rh), fill)
                 painter.setPen(QtGui.QPen(QtGui.QColor("#FFFFFF") if selected else pcol, 2 if selected else 1.5))
-                painter.drawRoundedRect(QtCore.QRectF(rx, ry, rw, rh), 4.0, 4.0)
+                painter.drawRoundedRect(QtCore.QRectF(rx, ry, rw, rh), pad_rad, pad_rad)
                 if selected:
                     travel = float(f.get("travel", f.get("p0", 0))) * sf
                     if travel > 0:
