@@ -205,6 +205,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return (
             self._find_archive_key("23")
             or self._find_archive_key("22")
+            or self._find_archive_key("21")
             or self._find_archive_key("19")
             or self._find_archive_key("16")
             or self._find_archive_key("14")
