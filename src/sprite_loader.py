@@ -80,7 +80,7 @@ def is_valid_bsprite(raw: bytes) -> bool:
         ver, flags, num_mods = struct.unpack_from("<HIH", raw, 0)
         if ver > 0x0FFF or num_mods > 2048:
             return False
-        if (flags & 0x01000000) == 0 and num_mods > 0:
+        if (flags & 0x21000000) == 0 and num_mods > 0:
             return False
         BSprite(raw)
         return True
@@ -144,7 +144,13 @@ class BSprite:
         self.rle_shift = 0
         self.module_chunks: List[bytes] = []
 
+        # Embedded PNG atlas data (flags & 0x20000000, optional multi-sheet 0x40000000)
+        self.png_sheets: List[bytes] = []
+        self.png_pal_blobs: List[bytes] = []
+        self.png_sheet_colors: List[int] = []
+
         self._mod_cache: Dict[Tuple[int, int], QtGui.QImage] = {}
+        self._sheet_cache: Dict[Tuple[int, int], QtGui.QImage] = {}
         self._parse(self.raw)
 
     @property
@@ -167,6 +173,7 @@ class BSprite:
         pos += 2
 
         has_mod_xy = (self.flags & 0x20) != 0
+        has_mod_xy8 = (not has_mod_xy) and ((self.flags & 0x02) != 0)
         has_mod_wh16 = (self.flags & 0x10) != 0
         has_mod_flag4 = (self.flags & 0x04) != 0
 
@@ -184,6 +191,10 @@ class BSprite:
                 if has_mod_xy:
                     mx, my = struct.unpack_from("<hh", data, pos)
                     pos += 4
+                elif has_mod_xy8:
+                    mx = data[pos]
+                    my = data[pos + 1]
+                    pos += 2
             elif mtype in (255, 254, 248):
                 mcol = struct.unpack_from("<I", data, pos)[0]
                 pos += 4
@@ -304,7 +315,59 @@ class BSprite:
             self.anim_aframe_count.append(cnt)
             self.anim_aframe_start.append(start)
 
-        if self.num_modules <= 0 or (self.flags & 0x1000000) == 0:
+        if self.num_modules <= 0:
+            return
+
+        if (self.flags & 0x20000000) != 0 and (self.flags & 0x01000000) == 0:
+            multi = (self.flags & 0x40000000) != 0
+            num_sheets = data[pos] if multi else 1
+            if multi:
+                pos += 1
+            size_u32 = (self.flags & 0x80) != 0
+            for _ in range(num_sheets):
+                if multi:
+                    pos += 4
+                if size_u32:
+                    plen = struct.unpack_from("<I", data, pos)[0]
+                    pos += 4
+                else:
+                    plen = struct.unpack_from("<H", data, pos)[0]
+                    pos += 2
+                png_bytes = data[pos : pos + plen]
+                pos += plen
+                num_pals = data[pos]
+                num_cols = data[pos + 1] or 256
+                pos += 2
+                n6 = num_cols * 3 + 4  # PLTE payload + CRC
+                n5 = num_cols + 4      # tRNS payload + CRC
+                n4 = n6 + n5
+                pal0 = png_bytes[41 : 41 + n6] + png_bytes[41 + n6 + 8 : 41 + n6 + 8 + n5]
+                extra_len = max(0, num_pals - 1) * n4
+                extra = data[pos : pos + extra_len]
+                pos += extra_len
+                self.png_sheets.append(png_bytes)
+                self.png_pal_blobs.append(pal0 + extra)
+                self.png_sheet_colors.append(num_cols)
+                self.num_palettes = num_pals
+                self.num_colors = num_cols
+            if self.png_sheets and self.png_pal_blobs:
+                nc = self.png_sheet_colors[0]
+                n6 = nc * 3 + 4
+                n4 = n6 + nc + 4
+                blob = self.png_pal_blobs[0]
+                for pi in range(self.num_palettes):
+                    base = pi * n4
+                    plte = blob[base : base + nc * 3]
+                    trns = blob[base + n6 : base + n6 + nc]
+                    pal = []
+                    for ci in range(nc):
+                        a = trns[ci] if ci < len(trns) else 255
+                        r, g, b = plte[ci * 3], plte[ci * 3 + 1], plte[ci * 3 + 2]
+                        pal.append((a << 24) | (r << 16) | (g << 8) | b)
+                    self.palettes.append(pal)
+            return
+
+        if (self.flags & 0x01000000) == 0:
             return
 
         # 7. Palettes
@@ -431,8 +494,13 @@ class BSprite:
 
     def clear_cache(self) -> None:
         self._mod_cache.clear()
+        self._sheet_cache.clear()
 
     def format_summary(self) -> str:
+        if self.png_sheets:
+            return "v%d | %d mods, %d frames, %d anims | %d pals x %d (PNG Atlas x%d)" % (
+                self.version, self.num_modules, len(self.frame_fmod_count), len(self.anim_aframe_count), self.num_palettes, self.num_colors, len(self.png_sheets)
+            )
         pf = "ARGB4444" if self.pal_format == 17476 else ("RGB565" if self.pal_format == 25861 else hex(self.pal_format))
         df_map = {25840: "I64RLE", 10225: "I256RLE", 5632: "4bpp", 1024: "2bpp", 512: "1bpp", 22018: "8bpp"}
         df = df_map.get(self.data_format, hex(self.data_format))
@@ -607,6 +675,30 @@ class BSprite:
             img = QtGui.QImage(w, h, QtGui.QImage.Format_ARGB32)
             col = 0xFF000000 | (self.mod_color[mod_idx] & 0xFFFFFF)
             img.fill(col)
+            self._mod_cache[key] = img
+            return img
+
+        if mtype == 0 and self.png_sheets:
+            s_idx = self.mod_extra[mod_idx] if (self.flags & 0x40000000) != 0 else 0
+            if not (0 <= s_idx < len(self.png_sheets)):
+                return QtGui.QImage()
+            s_key = (s_idx, pal_idx)
+            sheet_img = self._sheet_cache.get(s_key)
+            if sheet_img is None:
+                png_buf = bytearray(self.png_sheets[s_idx])
+                if pal_idx > 0 and s_idx < len(self.png_pal_blobs):
+                    nc = self.png_sheet_colors[s_idx]
+                    n6 = nc * 3 + 4
+                    n5 = nc + 4
+                    n4 = n6 + n5
+                    blob = self.png_pal_blobs[s_idx]
+                    off = pal_idx * n4
+                    if off + n4 <= len(blob) and 41 + n6 + 8 + n5 <= len(png_buf):
+                        png_buf[41 : 41 + n6] = blob[off : off + n6]
+                        png_buf[41 + n6 + 8 : 41 + n6 + 8 + n5] = blob[off + n6 : off + n4]
+                sheet_img = QtGui.QImage.fromData(bytes(png_buf), "PNG").convertToFormat(QtGui.QImage.Format_ARGB32)
+                self._sheet_cache[s_key] = sheet_img
+            img = sheet_img.copy(self.mod_x[mod_idx], self.mod_y[mod_idx], w, h)
             self._mod_cache[key] = img
             return img
 
