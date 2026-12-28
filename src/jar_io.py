@@ -1,4 +1,5 @@
 import os
+import struct
 import zipfile
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -26,6 +27,22 @@ class JarSession:
                 self._order.append(name)
                 self._files[name] = zf.read(name)
                 self._name_map[name.lstrip("/").lower()] = name
+
+    def is_bbd2_engine_jar(self) -> bool:
+        """Detect legacy 128x160 BB3U builds powered by the BBD2 engine (/l, /si flat header)."""
+        if self.resolve_name("l") is None or self.resolve_name("si") is None:
+            return False
+        if any(self.resolve_name(k) is not None for k in ("14", "16", "19", "22", "23")):
+            return False
+        raw = self.read_file("l")
+        if len(raw) < 10:
+            return False
+        w = struct.unpack_from("<H", raw, 0)[0]
+        if w < 2 or 2 + 4 * w > len(raw):
+            return False
+        first_off = struct.unpack_from("<I", raw, 2)[0]
+        last_off = struct.unpack_from("<I", raw, 2 + 4 * (w - 1))[0]
+        return first_off == 0 and (2 + 4 * w + last_off == len(raw))
 
     def list_files(self) -> List[str]:
         return list(self._order)

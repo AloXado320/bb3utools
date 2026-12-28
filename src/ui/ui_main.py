@@ -335,6 +335,15 @@ class MainWindow(QtWidgets.QMainWindow):
         stage = "Opening JAR"
         try:
             session = JarSession(path)
+            if session.is_bbd2_engine_jar():
+                msg = (
+                    "This JAR uses the legacy Block Breaker Deluxe 2 (BBD2) engine format "
+                    "(/l, /si, /s flat archives).\n\n"
+                    "Please open this file in bbd2tools instead."
+                )
+                self.statusBar().showMessage("Legacy BBD2-engine JAR detected. Open it in bbd2tools.")
+                QtWidgets.QMessageBox.information(self, "Open in bbd2tools", msg)
+                return
             self.jar_session = session
             self.archive_meta.clear()
 
